@@ -283,7 +283,7 @@ fun CameraScreen() {
         val level = when (mode) { "GỐC" -> 0; "CHÂN DUNG" -> 2; else -> 1 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val nightSw = night && !nightExt
-        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 4; else -> 1 }
+        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 6; else -> 3 }
         val lk = LOOKS[look]; val lkK = lookK
         scope.launch {
             val stamp = System.currentTimeMillis()
@@ -331,6 +331,7 @@ fun CameraScreen() {
     SideEffect { Keys.shutter = { if (!showGallery && !showSettings && !showCompare && !liquid) { startShot(); true } else false } }
     DisposableEffect(Unit) { onDispose { Keys.shutter = null } }
 
+    LaunchedEffect(tilt / 3) { Backdrop.light = (if (tilt > 180) tilt - 360 else tilt) * 0.8f }
     val covered by rememberUpdatedState(showGallery || showSettings || showCompare || liquid)
     val lookNow by rememberUpdatedState(if (look == 0) null else LOOKS[look].matrix(lookK))
     LaunchedEffect(covered) {
@@ -430,7 +431,9 @@ fun CameraScreen() {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000))))
             .navigationBarsPadding().padding(top = 48.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (showLooks) {
+            androidx.compose.animation.AnimatedVisibility(showLooks,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.7f, 380f)),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(LOOKS.size) { i ->
                         val sel = i == look
@@ -449,9 +452,9 @@ fun CameraScreen() {
                 if (look != 0) Slider(lookK, { lookK = it }, Modifier.padding(horizontal = 56.dp).height(30.dp),
                     colors = SliderDefaults.colors(thumbColor = Gold, activeTrackColor = Gold, inactiveTrackColor = Color(0x33FFFFFF)))
                 Spacer(Modifier.height(12.dp))
-            }
+            } }
             if (night) {
-                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 4 khung, giữ yên ~1 giây", color = Gold, fontSize = 12.sp,
+                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 6 khung, giữ yên máy", color = Gold, fontSize = 12.sp,
                     modifier = Modifier.glass().padding(horizontal = 12.dp, vertical = 5.dp))
                 Spacer(Modifier.height(10.dp))
             }
@@ -551,10 +554,8 @@ fun DrawScope.drawGear(c: Color) {
 
 @Composable
 fun IconBtn(onClick: () -> Unit, size: Int = 40, draw: DrawScope.() -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val s = pressScale(src)
-    Box(Modifier.size(size.dp).graphicsLayer { scaleX = s; scaleY = s }.glass().clip(CircleShape)
-        .clickable(interactionSource = src, indication = null, onClick = onClick), Alignment.Center) {
+    Box(Modifier.size(size.dp).glass().clip(CircleShape)
+        .clickable(onClick = onClick), Alignment.Center) {
         Canvas(Modifier.size(20.dp).graphicsLayer { rotationZ = UiRot.value }) { draw() }
     }
 }

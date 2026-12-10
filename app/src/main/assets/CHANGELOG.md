@@ -1,3 +1,8 @@
+## 5.4 #19
+- Giao diện: Liquid glass làm lại: khúc xạ và tán sắc ở mép, viền sáng đổi theo độ nghiêng, chạm vào phồng lên và loé sáng.
+- Giao diện: Nền kính cập nhật nhanh hơn, bảng bộ lọc mở đàn hồi.
+- Ảnh: Chụp thường ghép 3 khung, đêm 6 khung để giảm nhiễu.
+- Ảnh: Nâng vùng tối, giữ vùng sáng, làm nét dịu hơn cho tự nhiên.
 ## 5.3 #18
 - Giao diện: Kính lỏng (Liquid Glass) bản nhẹ cho nút, nhãn và thẻ cài đặt: nền mờ theo khung ngắm, mép khúc xạ, viền bắt sáng.
 - Giao diện: Thanh chế độ và zoom có viên kính trượt đàn hồi, kéo được bằng ngón tay.
