@@ -1,3 +1,10 @@
+## 5.1 #16
+- Chụp: Dùng 2 ngón để zoom mượt, có hiện mức zoom.
+- Chụp: Chạm để lấy nét, rồi kéo lên/xuống để chỉnh sáng tối (như iPhone).
+- Chụp: Bấm nút âm lượng để chụp; có tiếng màn trập (tự tắt khi máy để rung/im lặng).
+- Ảnh: Ảnh đã xử lý giữ nguyên thông tin chụp: ngày giờ, tên máy, ISO, tốc độ, khẩu độ.
+- Thư viện: Xem ảnh có nút Chia sẻ và Xoá (bấm 2 lần để xoá, tránh lỡ tay).
+- Tiện ích: App nhớ chế độ, bộ lọc, lưới và hẹn giờ cho lần mở sau.
 ## 5.0 #15
 - Ảnh: Chế độ ĐÊM mới. Máy có chế độ đêm của hãng thì dùng chip của máy; không có thì ghép 6 khung, tăng phơi sáng, khử nhiễu màu và kéo sáng vùng tối mà không làm cháy đèn.
 - Ảnh: Chụp trong chỗ tối ở chế độ thường cũng tự kéo sáng và khử nhiễu.

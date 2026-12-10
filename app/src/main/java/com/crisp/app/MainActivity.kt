@@ -15,6 +15,13 @@ import android.provider.MediaStore
 import android.widget.Toast
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.media.MediaActionSound
+import android.media.AudioManager
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.exifinterface.media.ExifInterface
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.compose.foundation.lazy.LazyRow
@@ -99,8 +106,18 @@ const val OS_NAME = "CIP"   // tên "hệ điều hành" của bạn, đổi tù
 val MODES = listOf("GỐC", "SẮC NÉT", "ĐÊM", "CHÂN DUNG")
 /** Góc xoay giao diện khi cầm ngang (biểu tượng tự xoay theo máy, ảnh lưu đúng chiều). */
 val UiRot = mutableStateOf(0f)
+/** Nút âm lượng = nút chụp. Trả true nếu đã dùng phím. */
+object Keys { var shutter: (() -> Boolean)? = null }
 
 class MainActivity : ComponentActivity() {
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val f = Keys.shutter
+        if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) && f != null) {
+            if (event.repeatCount > 0) return true
+            if (f()) return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -128,17 +145,24 @@ fun Bitmap.fit(maxW: Int = 1080): Bitmap = if (width <= maxW) this else Bitmap.c
 @Composable
 fun CameraScreen() {
     val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("crisp", 0) }
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(100).build() }
     val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     var cam by remember { mutableStateOf<Camera?>(null) }
     var front by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf("SẮC NÉT") }
+    var mode by remember { mutableStateOf(prefs.getString("mode", null)?.takeIf { it in MODES } ?: "SẮC NÉT") }
     var liquid by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(false) }
-    var grid by remember { mutableStateOf(false) }
-    var look by remember { mutableStateOf(0) }
+    var grid by remember { mutableStateOf(prefs.getBoolean("grid", false)) }
+    var ev by remember { mutableStateOf(0f) }
+    var focusAt by remember { mutableStateOf(0L) }
+    var pinchAt by remember { mutableStateOf(0L) }
+    var showZoom by remember { mutableStateOf(false) }
+    val snd = remember { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }
+    DisposableEffect(Unit) { onDispose { snd.release() } }
+    var look by remember { mutableStateOf(prefs.getInt("look", 0).coerceIn(0, LOOKS.size - 1)) }
     var lookK by remember { mutableStateOf(1f) }
     var showLooks by remember { mutableStateOf(false) }
     var tilt by remember { mutableStateOf(0) }
@@ -161,6 +185,8 @@ fun CameraScreen() {
     var showCompare by remember { mutableStateOf(false) }
     var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    LaunchedEffect(focusAt) { if (focusAt > 0) { delay(2500); focusPt = null } }
+    LaunchedEffect(pinchAt) { if (pinchAt > 0) { showZoom = true; delay(900); showZoom = false } }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     var lastCheck by remember { mutableStateOf(0L) }
     val curCode = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() }
@@ -189,12 +215,12 @@ fun CameraScreen() {
         } catch (e: Exception) { nightExt = false; provider.bindToLifecycle(owner, base, preview, capture) }
     }
     // Đêm không có chip hãng: tăng phơi sáng +0.7EV, phần còn lại do ghép khung lo
-    LaunchedEffect(cam, night, nightExt) {
+    LaunchedEffect(cam, night, nightExt, ev) {
         val c = cam ?: return@LaunchedEffect
         val es = c.cameraInfo.exposureState
         if (!es.isExposureCompensationSupported) return@LaunchedEffect
-        val idx = if (night && !nightExt) (0.7f / es.exposureCompensationStep.toFloat()).roundToInt()
-            .coerceIn(es.exposureCompensationRange.lower, es.exposureCompensationRange.upper) else 0
+        val idx = (((if (night && !nightExt) 0.7f else 0f) + ev) / es.exposureCompensationStep.toFloat()).roundToInt()
+            .coerceIn(es.exposureCompensationRange.lower, es.exposureCompensationRange.upper)
         runCatching { c.cameraControl.setExposureCompensationIndex(idx) }
     }
     LaunchedEffect(look, lookK, streaming) { previewView.showLook(LOOKS[look], lookK) }
@@ -244,11 +270,15 @@ fun CameraScreen() {
     var fly by remember { mutableStateOf<Bitmap?>(null) }
     var saved by remember { mutableStateOf(0) }
     var done by remember { mutableStateOf(0) }
-    var timer by remember { mutableStateOf(0) }
+    var timer by remember { mutableStateOf(prefs.getInt("timer", 0)) }
     var count by remember { mutableStateOf(0) }
+    LaunchedEffect(mode, look, grid, timer) {
+        prefs.edit().putString("mode", mode).putInt("look", look).putBoolean("grid", grid).putInt("timer", timer).apply()
+    }
     fun shoot() {
         if (busy) return
         busy = true; blink = true
+        if ((ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL) snd.play(MediaActionSound.SHUTTER_CLICK)
         scope.launch { delay(130); blink = false }
         val level = when (mode) { "GỐC" -> 0; "CHÂN DUNG" -> 2; else -> 1 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -277,7 +307,7 @@ fun CameraScreen() {
                 val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
                 if (level != 0 || !lk.none) {
                     withContext(Dispatchers.IO) {
-                        saveToGallery(ctx, a, stamp)
+                        saveToGallery(ctx, a, stamp, files[0])
                         rawUri?.let { removeMedia(ctx, it) }   // ảnh nâng cấp đã lưu xong thì bỏ bản gốc tạm
                     }
                 }
@@ -294,25 +324,49 @@ fun CameraScreen() {
         }
     }
 
+    fun startShot() {
+        if (busy || count > 0) return
+        scope.launch { count = timer; while (count > 0) { delay(1000); count-- }; shoot() }
+    }
+    SideEffect { Keys.shutter = { if (!showGallery && !showSettings && !showCompare && !liquid) { startShot(); true } else false } }
+    DisposableEffect(Unit) { onDispose { Keys.shutter = null } }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
 
         // Lớp chạm: vuốt đổi chế độ, chạm để lấy nét
+        // Một bộ cử chỉ: chạm = lấy nét, kéo dọc sau khi chạm = chỉnh sáng, vuốt ngang = đổi chế độ, 2 ngón = zoom
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
-            val modes = MODES
-            var total = 0f
-            detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
-                if (kotlin.math.abs(total) > 120f) {
-                    val next = modes.indexOf(mode) + if (total < 0) 1 else -1
-                    mode = modes[next.coerceIn(0, modes.size - 1)]
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var dx = 0f; var dy = 0f; var multi = false; var moved = false
+                val ev0 = ev; val hadFocus = focusPt != null
+                do {
+                    val e = awaitPointerEvent()
+                    if (e.changes.count { it.pressed } >= 2) {
+                        multi = true
+                        val st = cam?.cameraInfo?.zoomState?.value
+                        zoom = (zoom * e.calculateZoom()).coerceIn(st?.minZoomRatio ?: 1f, st?.maxZoomRatio ?: 1f)
+                        pinchAt = System.currentTimeMillis()
+                        e.changes.forEach { it.consume() }
+                    } else if (!multi) {
+                        val c = e.changes.first(); val d = c.positionChange()
+                        dx += d.x; dy += d.y
+                        if (kotlin.math.abs(dx) > viewConfiguration.touchSlop || kotlin.math.abs(dy) > viewConfiguration.touchSlop) moved = true
+                        if (moved && hadFocus && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                            ev = (ev0 - dy / 500f).coerceIn(-2f, 2f); focusAt = System.currentTimeMillis(); c.consume()
+                        }
+                    }
+                } while (e.changes.any { it.pressed })
+                if (!multi && !moved) {
+                    val o = down.position
+                    val pt = previewView.meteringPointFactory.createPoint(o.x, o.y)
+                    cam?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(pt).build())
+                    focusPt = o; ev = 0f; focusAt = System.currentTimeMillis()
+                } else if (!multi && kotlin.math.abs(dx) > 120f && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                    val next = MODES.indexOf(mode) + if (dx < 0) 1 else -1
+                    mode = MODES[next.coerceIn(0, MODES.size - 1)]
                 }
-            }) { change, dx -> change.consume(); total += dx }
-        }.pointerInput(Unit) {
-            detectTapGestures { o ->
-                val pt = previewView.meteringPointFactory.createPoint(o.x, o.y)
-                cam?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(pt).build())
-                focusPt = o
-                scope.launch { delay(1100); focusPt = null }
             }
         })
         Canvas(Modifier.fillMaxSize()) {
@@ -337,6 +391,12 @@ fun CameraScreen() {
             }
         }
         focusPt?.let { FocusRing(it) }
+        focusPt?.let { p ->
+            Text("☀ ${if (ev > 0) "+" else ""}${(ev * 10).roundToInt() / 10f}", color = Gold, fontSize = 12.sp,
+                modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset((p.x + 46.dp.toPx()).roundToInt(), (p.y - 8.dp.toPx()).roundToInt()) })
+        }
+        if (showZoom) Text("${(zoom * 10).roundToInt() / 10f}×", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
+            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).padding(horizontal = 16.dp, vertical = 8.dp), color = Gold, fontSize = 16.sp)
 
         // Thanh trên: flash, hẹn giờ | lưới, cài đặt
         Row(Modifier.fillMaxWidth()
@@ -398,7 +458,7 @@ fun CameraScreen() {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 stops.forEach { z ->
-                    val sel = zoom == z
+                    val sel = kotlin.math.abs(zoom - z) < 0.05f
                     Box(Modifier.size(36.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Color(0x66000000)).clickable { zoom = z }, Alignment.Center) {
                         Text(if (z < 1f) "${(z * 10).roundToInt() / 10f}" else "${z.toInt()}×", color = if (sel) Gold else Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     }
@@ -426,13 +486,7 @@ fun CameraScreen() {
                     thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     if (working > 0) ThumbSpinner()
                 }
-                Shutter(busy || count > 0, night, if (holdN > 0) hold / holdN.toFloat() else 0f) {
-                    scope.launch {
-                        count = timer
-                        while (count > 0) { delay(1000); count-- }
-                        shoot()
-                    }
-                }
+                Shutter(busy || count > 0, night, if (holdN > 0) hold / holdN.toFloat() else 0f) { startShot() }
                 IconBtn({ front = !front }, size = 54) { drawFlip(Ice) }
             }
             // Thư viện: giữ vào đây khi chưa có ảnh nào để xem
@@ -570,11 +624,12 @@ fun CompareView(before: Bitmap, after: Bitmap, onClose: () -> Unit) {
     }
 }
 
-fun saveToGallery(ctx: Context, bmp: Bitmap, stamp: Long = System.currentTimeMillis()) {
+fun saveToGallery(ctx: Context, bmp: Bitmap, stamp: Long = System.currentTimeMillis(), exifFrom: File? = null) {
     if (Build.VERSION.SDK_INT < 29) {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Crisp").apply { mkdirs() }
         val f = File(dir, "Crisp_$stamp.jpg")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 97, it) }
+        exifFrom?.let { copyExif(ctx, it, null, f.path) }
         MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf("image/jpeg"), null)
         return
     }
@@ -585,6 +640,25 @@ fun saveToGallery(ctx: Context, bmp: Bitmap, stamp: Long = System.currentTimeMil
     }
     val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: return
     ctx.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 97, it) }
+    exifFrom?.let { copyExif(ctx, it, uri, null) }
+}
+
+/** Giữ thông tin chụp (ngày giờ, máy, ISO, tốc độ...) cho ảnh đã xử lý. */
+fun copyExif(ctx: Context, src: File, uri: Uri?, path: String?) {
+    try {
+        val a = ExifInterface(src.path)
+        val tags = listOf(ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+            ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_F_NUMBER,
+            ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, ExifInterface.TAG_FOCAL_LENGTH,
+            ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE)
+        fun fill(b: ExifInterface) {
+            tags.forEach { t -> a.getAttribute(t)?.let { b.setAttribute(t, it) } }
+            b.setAttribute(ExifInterface.TAG_ORIENTATION, "1"); b.setAttribute(ExifInterface.TAG_SOFTWARE, "Crisp")
+            b.saveAttributes()
+        }
+        if (path != null) fill(ExifInterface(path))
+        else if (uri != null) ctx.contentResolver.openFileDescriptor(uri, "rw")?.use { fill(ExifInterface(it.fileDescriptor)) }
+    } catch (e: Exception) { }
 }
 
 suspend fun ImageCapture.shootTo(ctx: Context, f: File): Boolean = suspendCancellableCoroutine { c ->
@@ -631,7 +705,8 @@ fun GalleryView(onClose: () -> Unit) {
     val ctx = LocalContext.current
     var uris by remember { mutableStateOf<List<Uri>?>(null) }
     var open by remember { mutableStateOf(-1) }
-    LaunchedEffect(Unit) { uris = withContext(Dispatchers.IO) { queryImages(ctx) } }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(reload) { uris = withContext(Dispatchers.IO) { queryImages(ctx) } }
     BackHandler(enabled = open >= 0) { open = -1 }
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) {
         val list = uris
@@ -654,11 +729,12 @@ fun GalleryView(onClose: () -> Unit) {
         } else {
             val pager = rememberPagerState(initialPage = open) { list.size }
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-                val bmp by produceState<Bitmap?>(null, page) { value = withContext(Dispatchers.IO) { loadSample(ctx, list[page], 1600) } }
+                val bmp by produceState<Bitmap?>(null, list[page]) { value = withContext(Dispatchers.IO) { loadSample(ctx, list[page], 1600) } }
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
             }
+            GalleryBar(list[pager.currentPage.coerceIn(0, list.size - 1)], Modifier.align(Alignment.BottomCenter)) { reload++ }
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text("Thư viện", color = Color.White, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -702,4 +778,40 @@ fun removeMedia(ctx: Context, uri: Uri) {
             f.delete(); MediaScannerConnection.scanFile(ctx, arrayOf(f.path), null, null)
         } else ctx.contentResolver.delete(uri, null, null)
     } catch (e: Exception) { }
+}
+
+/** Thanh dưới khi xem ảnh: chia sẻ, xoá (bấm 2 lần để xoá). */
+@Composable
+fun GalleryBar(u: Uri, modifier: Modifier, onDeleted: () -> Unit) {
+    val ctx = LocalContext.current
+    var arm by remember(u) { mutableStateOf(false) }
+    val del = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == android.app.Activity.RESULT_OK) onDeleted()
+    }
+    LaunchedEffect(arm) { if (arm) { delay(3000); arm = false } }
+    Row(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+        .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        GBtn("Chia sẻ", Ice) {
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/jpeg"; putExtra(android.content.Intent.EXTRA_STREAM, u); addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(android.content.Intent.createChooser(i, "Chia sẻ ảnh"))
+        }
+        GBtn(if (arm) "Bấm lần nữa để xoá" else "Xoá", if (arm) Color(0xFFFF453A) else Ice) {
+            if (!arm) { arm = true; return@GBtn }
+            ThumbCache.c.remove(u)
+            try { if (ctx.contentResolver.delete(u, null, null) > 0) onDeleted() }
+            catch (e: SecurityException) {
+                if (Build.VERSION.SDK_INT >= 30) del.launch(androidx.activity.result.IntentSenderRequest.Builder(
+                    MediaStore.createDeleteRequest(ctx.contentResolver, listOf(u)).intentSender).build())
+            }
+        }
+    }
+}
+
+@Composable
+private fun GBtn(t: String, c: Color, onClick: () -> Unit) {
+    Text(t, color = c, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x33FFFFFF)).clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp))
 }
