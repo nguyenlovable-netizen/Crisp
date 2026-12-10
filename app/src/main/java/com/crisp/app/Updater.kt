@@ -3,6 +3,7 @@ package com.crisp.app
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
@@ -30,12 +31,27 @@ object Updater {
         val apk: String, val size: Long, val sha256: String
     )
 
+    /** Chỉ nhận địa chỉ HTTPS thuộc kho phát hành của Crisp trên GitHub. */
+    private fun trusted(url: String): Boolean = url.startsWith("https://github.com/$REPO/")
+
     private fun get(url: String): String {
+        require(url.startsWith("https://")) { "Chỉ dùng HTTPS" }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 8000
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "Crisp-Updater")
-        try { return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+        try {
+            // Giới hạn 2 MB để máy chủ lỗi/giả mạo không làm tràn bộ nhớ
+            c.inputStream.use { s ->
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192); var total = 0
+                while (true) {
+                    val n = s.read(buf); if (n < 0) break
+                    total += n; if (total > 2_000_000) throw java.io.IOException("Phản hồi quá lớn")
+                    out.write(buf, 0, n)
+                }
+                return out.toString("UTF-8")
+            }
+        } finally { c.disconnect() }
     }
 
     /** Toàn bộ các bản đã phát hành, mới nhất trước. Null nếu không có mạng. */
@@ -55,6 +71,7 @@ object Updater {
                     if (a.optString("name") == "Crisp.apk") apk = a
                 }
                 val a = apk ?: continue
+                if (!trusted(a.optString("browser_download_url"))) continue
                 val name = j.optString("name").removePrefix("Crisp").trim().ifEmpty { tag }
                 out.add(Release(tag, code, name, j.optString("published_at").take(10), j.optString("body").trim(),
                     a.getString("browser_download_url"), a.optLong("size"), a.optString("digest").removePrefix("sha256:")))
@@ -69,6 +86,7 @@ object Updater {
         val fromJson = if (r != null && r.sha256.length == 64) null else withContext(Dispatchers.IO) {
             try {
                 val j = JSONObject(get(VERSION_URL))
+                if (!trusted(j.getString("apk"))) return@withContext null
                 Release("v${j.getInt("versionCode")}", j.getInt("versionCode"), j.getString("versionName"), "",
                     j.optString("notes"), j.getString("apk"), 0L, j.optString("sha256"))
             } catch (e: Exception) { null }
@@ -109,10 +127,42 @@ object Updater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** Tải APK, kiểm tra SHA-256, mở trình cài đặt. Trả về thông báo lỗi, hoặc null nếu ổn. */
+    private fun apkFile(ctx: Context) = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "crisp-update.apk")
+
+    /** Xoá file cập nhật đã tải từ lần trước (không để APK nằm lại máy). */
+    fun cleanup(ctx: Context) { try { apkFile(ctx).delete() } catch (e: Exception) { } }
+
+    /** Mã SHA-256 mong đợi: lấy từ bản phát hành, nếu thiếu thì đọc file Crisp.apk.sha256 đi kèm. */
+    private suspend fun expectedHash(r: Release): String? {
+        if (r.sha256.length == 64) return r.sha256
+        return withContext(Dispatchers.IO) {
+            try {
+                val t = get("https://github.com/$REPO/releases/download/${r.tag}/Crisp.apk.sha256").trim().substringBefore(' ')
+                t.takeIf { it.length == 64 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
+            } catch (e: Exception) { null }
+        }
+    }
+
+    /** APK tải về phải đúng gói Crisp, mới hơn bản đang dùng và cùng chữ ký; sai một điều là không mở trình cài. */
+    private fun verifyApk(ctx: Context, f: File): String? {
+        val pm = ctx.packageManager
+        val fl = PackageManager.GET_SIGNING_CERTIFICATES
+        val apk = pm.getPackageArchiveInfo(f.path, fl) ?: return "File tải về không phải APK hợp lệ"
+        if (apk.packageName != ctx.packageName) return "File tải về không phải ứng dụng Crisp"
+        val me = pm.getPackageInfo(ctx.packageName, fl)
+        if (apk.longVersionCode <= me.longVersionCode) return "Bản tải về không mới hơn bản đang dùng"
+        val a = apk.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+        val b = me.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
+        if (a.isNullOrEmpty() || a != b) return "Chữ ký của file tải về không khớp với bản đang dùng"
+        return null
+    }
+
+    /** Tải APK, kiểm tra SHA-256, gói, phiên bản và chữ ký, rồi mới mở trình cài đặt. Trả về thông báo lỗi, hoặc null nếu ổn. */
     suspend fun download(ctx: Context, r: Release, onPct: (Int) -> Unit): String? {
+        if (!trusted(r.apk)) return "Địa chỉ tải không đáng tin, đã huỷ"
+        val want = expectedHash(r) ?: return "Bản này thiếu mã SHA-256 để kiểm tra, đã huỷ để an toàn"
         val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "crisp-update.apk").delete()
+        cleanup(ctx)
         val id = dm.enqueue(DownloadManager.Request(Uri.parse(r.apk))
             .setTitle("Crisp ${r.name}")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -132,13 +182,13 @@ object Updater {
             if (st.first == DownloadManager.STATUS_SUCCESSFUL) break
         }
         val uri = dm.getUriForDownloadedFile(id) ?: return "Không mở được file đã tải"
-        if (r.sha256.length == 64) {
-            val sum = withContext(Dispatchers.IO) { sha256(ctx, uri) }
-            if (!sum.equals(r.sha256, ignoreCase = true)) {
-                dm.remove(id)
-                return "File tải về không khớp mã SHA-256, đã huỷ để an toàn"
-            }
+        val sum = withContext(Dispatchers.IO) { sha256(ctx, uri) }
+        if (!sum.equals(want, ignoreCase = true)) {
+            dm.remove(id)
+            return "File tải về không khớp mã SHA-256, đã huỷ để an toàn"
         }
+        val bad = withContext(Dispatchers.IO) { verifyApk(ctx, apkFile(ctx)) }
+        if (bad != null) { dm.remove(id); return bad }
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         return null

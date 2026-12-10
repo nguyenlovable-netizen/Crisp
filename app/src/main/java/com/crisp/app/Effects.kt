@@ -90,7 +90,6 @@ fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
     val ph by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "ph")
     val reveal by animateFloatAsState(if (busy) 0f else 1f, tween(500), label = "reveal")
     val enter = remember { Animatable(0f) }
-    var photo by remember { mutableStateOf<Rect?>(null) }
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(220)) }
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value }.background(Color.Black).clickable { onClose() }) {
         Canvas(Modifier.fillMaxSize()) {
@@ -98,8 +97,6 @@ fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
             val w = img.width * fit; val h = img.height * fit
             val left = (size.width - w) / 2; val top = (size.height - h) / 2
             val at = IntOffset(left.toInt(), top.toInt()); val box = IntSize(w.toInt(), h.toInt())
-            val nr = Rect(left, top, left + w, top + h)
-            if (photo != nr) photo = nr
             val shape = Path().apply { addRoundRect(RoundRect(left, top, left + w, top + h, CornerRadius(16.dp.toPx()))) }
             clipPath(shape) {
                 drawImage(frost, dstOffset = at, dstSize = box)
@@ -112,7 +109,6 @@ fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
                 }
             }
         }
-        if (busy) AiGlow(Modifier.fillMaxSize(), sparkles = true, bounds = photo, radius = 16f)
         Text(if (busy) "✦ AI đang tinh chỉnh…" else "Chạm để so sánh trước và sau", color = Color(0xCCFFFFFF), fontSize = 14.sp,
             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 64.dp))
     }

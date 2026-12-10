@@ -285,7 +285,7 @@ fun CameraScreen() {
         val strength = when (mode) { "SHARP" -> 1.7f; "AI-CRISP" -> 1.4f; else -> 1.1f }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val nightSw = night && !nightExt
-        val frames = when { flash || (night && nightExt) -> 1; night -> 4; mode == "AI-CRISP" -> 3; mode == "SHARP" -> 1; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 70f } == true -> 3; else -> 1 }
+        val frames = when { flash || (night && nightExt) -> 1; night -> 4; mode == "AI-CRISP" -> 3; mode == "SHARP" -> 1; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 100f } == true -> 3; else -> 1 }
         val lk = LOOKS[look]; val lkK = lookK
         scope.launch {
             val stamp = System.currentTimeMillis()
@@ -471,7 +471,6 @@ fun CameraScreen() {
         }
 
         if (working > 0 && !liquid) {
-            AiGlow(Modifier.fillMaxSize())
             Text("✦ AI đang tinh chỉnh $progress%", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 160.dp)
                 .glass().padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp)
         }

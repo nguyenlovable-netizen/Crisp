@@ -22,7 +22,10 @@ fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = fa
         files[sc.indices.maxByOrNull { sc[it] } ?: 0]
     }
     if (level == 0) { val one = decodeSmall(best, 1); return one to one }
-    val bmp = try { merge(best, use.filter { it != best }, if (night) 40 else 24) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
+    val merged = try { merge(best, use.filter { it != best }, if (night) 40 else 24) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
+    onProgress(25)
+    // Khử nhiễu trước khi kéo sáng và làm nét, để hạt không bị khuếch đại
+    val bmp = try { denoise(merged).also { merged.recycle() } } catch (e: OutOfMemoryError) { merged }
     onProgress(35)
     val before = decodeSmall(best, 2)
     // Tối thì tự kéo sáng, kể cả khi không bật chế độ Đêm
@@ -104,6 +107,33 @@ fun boxBlur(src: ByteArray, w: Int, h: Int, r: Int): ByteArray {
     return out
 }
 
+/** Làm mờ bán kính lớn: thu nhỏ 4 lần, mờ, phóng lại có nội suy. Ít phép tính hơn nhiều so với mờ hai lượt ở độ phân giải gốc. */
+fun bigBlur(y: ByteArray, w: Int, h: Int): ByteArray {
+    val f = 4; val sw = max(1, w / f); val sh = max(1, h / f)
+    val s = ByteArray(sw * sh)
+    parallel(sh) { j0, j1 ->
+        for (j in j0 until j1) for (i in 0 until sw) {
+            var a = 0
+            for (dy in 0 until f) { val row = min(j * f + dy, h - 1) * w; for (dx in 0 until f) a += y[row + min(i * f + dx, w - 1)].toInt() and 255 }
+            s[j * sw + i] = (a / (f * f)).toByte()
+        }
+    }
+    val b = boxBlur(s, sw, sh, 2)
+    val out = ByteArray(w * h)
+    parallel(h) { y0, y1 ->
+        for (yy in y0 until y1) {
+            val fy = ((yy + 0.5f) / f - 0.5f).coerceIn(0f, sh - 1f); val j0 = fy.toInt(); val j1 = min(j0 + 1, sh - 1); val ty = fy - j0
+            for (x in 0 until w) {
+                val fx = ((x + 0.5f) / f - 0.5f).coerceIn(0f, sw - 1f); val i0 = fx.toInt(); val i1 = min(i0 + 1, sw - 1); val tx = fx - i0
+                val a = b[j0 * sw + i0].toInt() and 255; val c = b[j0 * sw + i1].toInt() and 255
+                val d = b[j1 * sw + i0].toInt() and 255; val e = b[j1 * sw + i1].toInt() and 255
+                out[yy * w + x] = (((a + (c - a) * tx) * (1f - ty) + (d + (e - d) * tx) * ty) + 0.5f).toInt().toByte()
+            }
+        }
+    }
+    return out
+}
+
 /**
  * Pipeline: (1) kéo cân bằng sáng tự động + đường cong S nhẹ
  * (2) làm nét đa tầng trên kênh sáng: chi tiết mịn + local contrast
@@ -131,14 +161,16 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
     }
     val b0 = boxBlur(y, w, h, 1)
     val b1 = boxBlur(y, w, h, 2)
-    val b2 = boxBlur(boxBlur(y, w, h, 7), w, h, 7)
+    val b2 = bigBlur(y, w, h)
     // Ước lượng nhiễu (trung vị chi tiết mịn) để ngưỡng chặn nhiễu tự thích nghi theo ISO
     val dh = IntArray(64); var dc = 0; var q = 0
     while (q < n) { dh[min(63, abs((y[q].toInt() and 255) - (b0[q].toInt() and 255)))]++; dc++; q += 11 }
     var acc = 0; var noise = 0
     for (v in 0 until 64) { acc += dh[v]; if (acc >= dc / 2) { noise = v; break } }
-    val core = (noise * 1.8f).coerceIn(3f, 12f)
-    val a0 = 0.6f * strength; val a1 = 1.0f * strength; val a2 = 0.7f * strength
+    val core = (noise * 1.8f).coerceIn(4f, 12f)
+    // Ảnh nhiều nhiễu thì làm nét tinh nhẹ lại, không khuếch đại hạt
+    val nf = (1.25f - noise / 6f).coerceIn(0.45f, 1f)
+    val a0 = 0.6f * strength * nf; val a1 = (0.6f + 0.4f * nf) * strength; val a2 = 0.7f * strength
     parallel(h) { y0, y1 ->
         for (i in y0 * w until y1 * w) {
             val p = px[i]; val yy = y[i].toInt() and 255
@@ -158,7 +190,7 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
             val dy = lut[yy] - yy + det + yy * 0.45f * shade * shade - max(0, around - 175) * 0.22f * ((255 - yy) / 60f).coerceIn(0f, 1f)
             val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
             val sat = (max(r, max(g, b)) - min(r, min(g, b))) / 255f
-            val k = 1f + 0.25f * (1f - sat)
+            val k = 1f + 0.25f * nf * (1f - sat)
             val rr = (yy + (r - yy) * k + dy).toInt().coerceIn(0, 255)
             val gg = (yy + (g - yy) * k + dy).toInt().coerceIn(0, 255)
             val bb = (yy + (b - yy) * k + dy).toInt().coerceIn(0, 255)

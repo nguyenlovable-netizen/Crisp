@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.cos
+import androidx.compose.ui.graphics.PathFillType
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import android.graphics.SweepGradient
 import androidx.compose.animation.core.*
@@ -68,38 +70,6 @@ fun ModeCarousel(items: List<String>, selected: Int, modifier: Modifier, onSelec
     }
 }
 
-/** Viền sáng nhiều màu chạy quanh khi đang tinh chỉnh ảnh. Nếu có [bounds] thì chỉ vẽ BÊN TRONG khung đó (không tràn ra ngoài ảnh). */
-@Composable
-fun AiGlow(modifier: Modifier, sparkles: Boolean = false, bounds: androidx.compose.ui.geometry.Rect? = null, radius: Float = 28f) {
-    val t = rememberInfiniteTransition(label = "ai")
-    val a by t.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "a")
-    val colors = remember { longArrayOf(0xFF5AC8FA, 0xFFAF52DE, 0xFFFF2D80, 0xFFFF9F0A, 0xFF5AC8FA).map { it.toInt() }.toIntArray() }
-    Canvas(modifier) {
-        val r = bounds ?: androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
-        val c = r.center
-        val shader = SweepGradient(c.x, c.y, colors, null)
-        shader.setLocalMatrix(android.graphics.Matrix().apply { setRotate(a, c.x, c.y) })
-        val brush = ShaderBrush(shader)
-        val breathe = 1f + 0.12f * sin(a * 0.0524f)
-        val cr = CornerRadius(radius.dp.toPx())
-        val clip = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(r, cr)) }
-        // Cắt theo khung ảnh: viền chỉ nằm trong ảnh, nửa ngoài của nét vẽ bị bỏ
-        clipPath(clip) {
-            // Viền dịu: lớp tỏa mỏng + lõi mảnh, bớt chói
-            listOf(14f to 0.10f, 6f to 0.22f, 2.5f to 0.7f).forEach { (w, al) ->
-                drawRoundRect(brush, r.topLeft, r.size, cr, alpha = al, style = Stroke(w.dp.toPx() * 2f * breathe))
-            }
-            if (sparkles) for (i in 0 until 16) {
-                val phase = (a / 360f + i * 0.137f) % 1f
-                val x = r.left + r.width * ((i * 0.618f) % 1f)
-                val y = r.top + r.height * (((i * 0.383f) % 1f) - phase * 0.12f)
-                val k = sin(phase * 3.14159f)
-                drawCircle(Color.White.copy(alpha = k.coerceIn(0f, 1f) * 0.5f), 1.8.dp.toPx() * k, Offset(x, y))
-            }
-        }
-    }
-}
-
 /** Biểu tượng đồng hồ hẹn giờ vẽ nét, thay cho emoji. */
 fun DrawScope.drawTimer(c: Color, running: Boolean) {
     val sw = 1.7.dp.toPx(); val r = size.width * 0.44f
@@ -138,61 +108,88 @@ fun LevelLine(tilt: Int) {
     }
 }
 
-/** Mở app: máy ảnh hiện ra, nút chụp nhấn xuống, đèn loé tia sáng rồi vào khung ngắm. */
+/** Mở app: ống kính kính-lỏng hiện ra, khẩu độ mở dần, ánh sáng quét qua rồi vòng khẩu độ nở ra để lộ khung ngắm. */
 @Composable
 fun Splash(name: String) {
     var gone by remember { mutableStateOf(false) }
     val enter = remember { Animatable(0f) }
-    val press = remember { Animatable(0f) }
-    val flash = remember { Animatable(0f) }
-    val out = remember { Animatable(0f) }
-    var shot by remember { mutableStateOf(false) }
+    val open = remember { Animatable(0f) }
+    val sweep = remember { Animatable(0f) }
+    val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        enter.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 220f))
-        press.animateTo(1f, tween(110))
-        shot = true
-        flash.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-        press.animateTo(0f, tween(80))
-        out.animateTo(1f, tween(450))
+        launch { sweep.animateTo(1f, tween(1100, delayMillis = 250, easing = FastOutSlowInEasing)) }
+        enter.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 200f))
+        open.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        reveal.animateTo(1f, tween(560, easing = CubicBezierEasing(0.55f, 0f, 0.2f, 1f)))
         gone = true
     }
     if (gone) return
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
         Canvas(Modifier.fillMaxSize()) {
             val u = 1.dp.toPx(); val c = center
-            val fade = (1f - out.value).coerceIn(0f, 1f)
-            // nền đen và máy ảnh biến mất ngay dưới ánh loé
-            if (out.value == 0f) {
-                drawRect(Color.Black)
-                val k = 0.7f + 0.3f * enter.value
-                val w = 190 * u * k; val h = 128 * u * k
-                val left = c.x - w / 2; val top = c.y - h / 2
-                drawRoundRect(Color(0xFF8E8E93), Offset(left + 22 * u, top - 12 * u + press.value * 8 * u), Size(34 * u, 18 * u), CornerRadius(5 * u))
-                drawRoundRect(Color(0xFF3A3A3C), Offset(c.x - 36 * u, top - 18 * u), Size(72 * u, 32 * u), CornerRadius(10 * u))
-                drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF48484A), Color(0xFF1C1C1E)), top, top + h),
-                    Offset(left, top), Size(w, h), CornerRadius(24 * u))
-                drawCircle(Color(0xFF0B0B0D), 45 * u * k, c)
-                drawCircle(Color(0xFFC7C7CC), 45 * u * k, c, style = Stroke(4 * u))
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF6AB7FF), Color(0xFF14306B), Color.Black), c, 33 * u * k), 33 * u * k, c)
-                drawCircle(Color.White.copy(alpha = 0.7f), 6 * u, Offset(c.x - 12 * u, c.y - 12 * u))
-                drawRoundRect(Color(0xFFFFF4C2), Offset(left + w - 46 * u, top + 12 * u), Size(30 * u, 15 * u), CornerRadius(4 * u))
+            val rv = reveal.value
+            val maxR = kotlin.math.hypot(size.width, size.height) / 2f
+            val baseR = 74 * u
+            val lensR = baseR * (0.78f + 0.22f * enter.value) * (1f + rv * 1.2f)
+            val holeR = baseR * 0.62f + (maxR - baseR * 0.62f) * rv
+            // nền đen có một lỗ tròn nở dần: lộ khung ngắm phía sau
+            val bg = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+                if (rv > 0f) addOval(androidx.compose.ui.geometry.Rect(c.x - holeR, c.y - holeR, c.x + holeR, c.y + holeR))
             }
-            val f = flash.value
-            if (shot) {
-                val src = Offset(c.x + 64 * u, c.y - 44 * u)
-                for (i in 0 until 14) {
-                    val a = i * 0.4488f + 0.2f
-                    val len = size.height * f * (if (i % 2 == 0) 0.75f else 0.4f)
-                    val end = Offset(src.x + cos(a) * len, src.y + sin(a) * len)
-                    drawLine(Brush.linearGradient(listOf(Color.White.copy(alpha = fade), Color.Transparent), src, end), src, end,
-                        (if (i % 2 == 0) 5 else 2) * u, StrokeCap.Round)
+            drawPath(bg, Color.Black)
+            val fade = (1f - rv).coerceIn(0f, 1f)
+            if (fade > 0.01f) {
+                val a = enter.value.coerceIn(0f, 1f) * fade
+                // quầng sáng mềm phía sau ống kính, mạnh nhất lúc khẩu độ mở
+                val bloom = (0.10f + 0.30f * open.value) * a
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF8FB8FF).copy(alpha = bloom), Color.Transparent), c, lensR * 2.4f), lensR * 2.4f, c)
+                // vành kim loại
+                drawCircle(Brush.sweepGradient(listOf(Color(0xFF5A5A5F), Color(0xFFE5E5EA), Color(0xFF48484A), Color(0xFFD1D1D6), Color(0xFF5A5A5F)), c).let { it },
+                    lensR, c, alpha = a)
+                drawCircle(Color(0xFF0B0B0D), lensR * 0.9f, c, alpha = a)
+                // kính: ánh xanh sâu, tối dần ra mép
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF3F7BD6), Color(0xFF14306B), Color(0xFF05070D)), c, lensR * 0.86f), lensR * 0.86f, c, alpha = a)
+                // khẩu độ 7 lá: vành tối với lỗ đa giác mở dần
+                val ap = lensR * (0.10f + 0.50f * open.value)
+                val ring = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addOval(androidx.compose.ui.geometry.Rect(c.x - lensR * 0.62f, c.y - lensR * 0.62f, c.x + lensR * 0.62f, c.y + lensR * 0.62f))
+                    val rot = open.value * 0.9f
+                    for (i in 0 until 7) {
+                        val t = rot + i * 6.2831855f / 7f
+                        val x = c.x + cos(t) * ap; val y = c.y + sin(t) * ap
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
                 }
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = fade), Color.Transparent), src, 40 * u + size.height * f),
-                    40 * u + size.height * f, src)
-                drawRect(Color.White.copy(alpha = (f * f * fade).coerceIn(0f, 1f)))
+                drawPath(ring, Color(0xFF1C1C1E).copy(alpha = a))
+                val rot = open.value * 0.9f
+                for (i in 0 until 7) {
+                    val t = rot + i * 6.2831855f / 7f
+                    val from = Offset(c.x + cos(t) * ap, c.y + sin(t) * ap)
+                    val to = Offset(c.x + cos(t + 0.95f) * lensR * 0.62f, c.y + sin(t + 0.95f) * lensR * 0.62f)
+                    drawLine(Color(0xFF3A3A3C).copy(alpha = a), from, to, 1.2f * u)
+                }
+                // viền kính lỏng: sáng chéo
+                drawCircle(Brush.linearGradient(0f to Color(0xE6FFFFFF), .4f to Color(0x20FFFFFF), .7f to Color(0x10FFFFFF), 1f to Color(0x99FFFFFF),
+                    start = Offset(c.x - lensR, c.y - lensR), end = Offset(c.x + lensR, c.y + lensR)), lensR * 0.9f, c, alpha = a, style = Stroke(1.6f * u))
+                // vệt sáng quét chéo qua kính
+                val sx = c.x - lensR * 1.6f + lensR * 3.2f * sweep.value
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - lensR * 0.86f, c.y - lensR * 0.86f, c.x + lensR * 0.86f, c.y + lensR * 0.86f)) }) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.28f * a), Color.Transparent), sx - lensR * 0.4f, sx + lensR * 0.4f),
+                        Offset(sx - lensR * 0.4f, c.y - lensR), Size(lensR * 0.8f, lensR * 2))
+                }
+                // đốm phản chiếu
+                drawCircle(Color.White.copy(alpha = 0.75f * a), 4.5f * u, Offset(c.x - lensR * 0.42f, c.y - lensR * 0.45f))
+                drawCircle(Color.White.copy(alpha = 0.35f * a), 2.2f * u, Offset(c.x + lensR * 0.38f, c.y + lensR * 0.40f))
             }
+            // gợn sáng ở mép vòng nở ra
+            if (rv > 0.01f && rv < 0.99f) drawCircle(Color.White.copy(alpha = 0.35f * (1f - rv)), holeR, c, style = Stroke(2.5f * u))
         }
-        if (!shot) Text(name, Modifier.align(Alignment.Center).offset(y = 112.dp).graphicsLayer { alpha = enter.value.coerceIn(0f, 1f) },
-            color = Color.White, fontSize = 22.sp, letterSpacing = 4.sp)
+        Text(name, Modifier.align(Alignment.Center).offset(y = 118.dp)
+            .graphicsLayer { alpha = (enter.value * (1f - open.value * 2f)).coerceIn(0f, 1f) },
+            color = Color.White, fontSize = 22.sp, letterSpacing = (4 + 4 * (1f - enter.value)).sp)
     }
 }

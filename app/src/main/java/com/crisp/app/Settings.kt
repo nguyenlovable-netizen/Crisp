@@ -154,7 +154,7 @@ fun SettingsScreen(curName: String, curCode: Int, onUpdate: (Updater.Release?) -
             loading = false
         }
     }
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { Updater.cleanup(ctx); load() }
 
     fun install(r: Updater.Release) {
         if (busy) return

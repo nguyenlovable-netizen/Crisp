@@ -78,11 +78,16 @@ object Backdrop {
 suspend fun feedBackdrop(pv: PreviewView, look: () -> FloatArray?, active: () -> Boolean) {
     val buf = arrayOfNulls<Bitmap>(3)
     var n = 0
+    var found: TextureView? = null
     try {
         while (true) {
             withFrameNanos { }
             withFrameNanos { }
-            val tv = (0 until pv.childCount).map { pv.getChildAt(it) }.filterIsInstance<TextureView>().firstOrNull()
+            if (found == null || !found.isAttachedToWindow) {
+                found = null
+                for (c in 0 until pv.childCount) { val v = pv.getChildAt(c); if (v is TextureView) { found = v; break } }
+            }
+            val tv = found
             if (!active() || tv == null || !tv.isAvailable || tv.width == 0) { delay(100); continue }
             val w = 360; val h = (w * tv.height / tv.width).coerceAtLeast(1)
             val i = n++ % 3
@@ -246,12 +251,18 @@ fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color.Transparent, zoom: F
             // ánh sáng phủ nhẹ phía trên, tối dần xuống dưới
             drawRect(Brush.verticalGradient(0f to Color(0x1CFFFFFF), .5f to Color(0x00FFFFFF), 1f to Color(0x0AFFFFFF)))
             // đốm bắt sáng chạy theo độ nghiêng máy
-            val glint = center + dir * 0.9f
+            val gl0 = center + dir * 0.9f
+            val glint = Offset(gl0.x + (finger.x - gl0.x) * 0.6f * p, gl0.y + (finger.y - gl0.y) * 0.6f * p)
             drawRect(Brush.radialGradient(listOf(Color(0x3DFFFFFF), Color.Transparent), glint, maxOf(size.minDimension * 0.9f, 24.dp.toPx())))
             if (p > 0.01f) drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = (0.38f * p).coerceIn(0f, 1f)), Color.Transparent),
                 finger, maxOf(h, 60.dp.toPx())), blendMode = BlendMode.Plus)
+            // chiều sâu: đáy kính tối nhẹ như có độ dày
+            drawRect(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x24000000)))
             // viền sáng bên trong, mềm, đổi theo hướng sáng
             drawRoundRect(rim, cornerRadius = cr, alpha = 0.22f, style = Stroke(6.dp.toPx()))
+            // vạch sáng thứ hai sát mép trong: cảm giác kính có cạnh vát
+            val ins = 2.5.dp.toPx()
+            drawRoundRect(rim, Offset(ins, ins), Size(w - ins * 2, h - ins * 2), CornerRadius((rad - ins).coerceAtLeast(0f)), alpha = 0.12f, style = Stroke(1.dp.toPx()))
         }
         val s = 1.3.dp.toPx()
         drawRoundRect(rim, Offset(s / 2, s / 2), Size(w - s, h - s), CornerRadius((rad - s / 2).coerceAtLeast(0f)), style = Stroke(s))

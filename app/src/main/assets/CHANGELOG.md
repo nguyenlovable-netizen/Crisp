@@ -1,3 +1,19 @@
+## 6.2 #27
+- ★ Giao diện: Bỏ hẳn viền sáng nhiều màu chạy quanh màn hình và quanh ảnh khi đang tinh chỉnh; chỉ còn nhãn tiến độ gọn gàng.
+- ★ Giao diện: Màn mở đầu mới: ống kính kính lỏng hiện ra, khẩu độ 7 lá mở dần, ánh sáng quét qua kính rồi vòng khẩu độ nở ra để lộ khung ngắm.
+- Giao diện: Liquid Glass có chiều sâu hơn: đáy kính tối nhẹ, thêm vạch sáng vát cạnh, đốm bắt sáng bám theo ngón tay khi chạm.
+- Hiệu năng: Bỏ hoạt ảnh viền và hạt lấp lánh chạy liên tục khi xử lý ảnh, đỡ tốn GPU và pin.
+## 6.1 #26
+- ★ Ảnh: Hết hạt màu li ti (chấm xanh, đỏ, vàng) trên ảnh chụp trong nhà hoặc thiếu sáng: thêm bước khử nhiễu màu và nhiễu sáng ở vùng phẳng trước khi kéo sáng và làm nét, vẫn giữ viền và chi tiết.
+- ★ Bảo mật: Bản cập nhật bắt buộc có mã SHA-256 để đối chiếu; thiếu mã là huỷ, không cài.
+- ★ Bảo mật: Trước khi mở trình cài, kiểm tra file tải về đúng gói Crisp, mới hơn bản đang dùng và cùng chữ ký với bản đang cài.
+- Bảo mật: Chỉ tải bản cập nhật từ địa chỉ HTTPS của kho Crisp trên GitHub, bỏ qua mọi địa chỉ lạ.
+- Bảo mật: Giới hạn dung lượng dữ liệu đọc từ máy chủ cập nhật (2 MB) để tránh tràn bộ nhớ.
+- Bảo mật: Tự xoá file cập nhật đã tải khỏi máy khi mở lại màn Cập nhật.
+- Ảnh: Làm nét và tăng màu tự giảm khi ảnh nhiều nhiễu, không còn khuếch đại hạt.
+- Chụp: Phòng trong nhà hơi tối cũng ghép 3 khung để giảm nhiễu (ngưỡng sáng nâng từ 70 lên 100).
+- Hiệu năng: Làm mờ vùng lớn tính ở độ phân giải thấp rồi phóng lại, bớt khối lượng tính khi làm nét.
+- Hiệu năng: Viền sáng AI dùng lại shader giữa các khung hình; nền kính không còn cấp phát danh sách mới ở mỗi khung.
 ## 6.0 #25
 - ★ Giao diện: Trung tâm cập nhật mới: xem bản đang dùng và bản mới, bấm vào để xem đầy đủ tên, phiên bản, ngày phát hành, dung lượng, thay đổi chính và thông tin kiểm tra an toàn.
 - ★ Giao diện: Liquid Glass đẹp hơn: màu qua kính rực hơn, đốm bắt sáng chạy theo độ nghiêng máy, viền sáng bên trong mềm hơn.
