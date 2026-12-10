@@ -11,7 +11,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** level: 0 = ảnh gốc, 1 = sắc nét (ghép khung + làm nét). */
-fun processShot(files: List<File>, level: Int, ctx: Context, onProgress: (Int) -> Unit): Pair<Bitmap, Bitmap> {
+fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = false, onProgress: (Int) -> Unit): Pair<Bitmap, Bitmap> {
     // chấm độ nét các khung song song trên mọi nhân CPU
     val best = if (files.size == 1) files[0] else {
         val sc = DoubleArray(files.size)
@@ -19,9 +19,18 @@ fun processShot(files: List<File>, level: Int, ctx: Context, onProgress: (Int) -
         files[sc.indices.maxByOrNull { sc[it] } ?: 0]
     }
     if (level == 0) { val one = decodeSmall(best, 1); return one to one }
-    val bmp = try { merge(best, files.filter { it != best }) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
+    val bmp = try { merge(best, files.filter { it != best }, if (night) 66 else 36) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
     val before = decodeSmall(best, 2)
-    val sharp = enhance(bmp, STRENGTH)
+    // Tối thì tự kéo sáng, kể cả khi không bật chế độ Đêm
+    val dark = meanLuma(bmp)
+    val lit = when {
+        night -> nightBoost(bmp, 1f)
+        dark < 72f -> nightBoost(bmp, ((72f - dark) / 48f).coerceIn(0.25f, 1f))
+        else -> bmp
+    }
+    if (lit !== bmp) bmp.recycle()
+    val sharp = enhance(lit, if (night || dark < 72f) STRENGTH * 0.8f else STRENGTH)
+    lit.recycle()
     return before to if (level == 2) portrait(sharp) else sharp
 }
 
@@ -111,15 +120,22 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
         val s = t * t * (3f - 2f * t)
         (t * 0.75f + s * 0.25f) * 255f
     }
+    val b0 = boxBlur(y, w, h, 1)
     val b1 = boxBlur(y, w, h, 2)
     val b2 = boxBlur(boxBlur(y, w, h, 7), w, h, 7)
-    val a1 = 1.15f * strength; val a2 = 0.55f * strength
+    // Ước lượng nhiễu (trung vị chi tiết mịn) để ngưỡng chặn nhiễu tự thích nghi theo ISO
+    val dh = IntArray(64); var dc = 0; var q = 0
+    while (q < n) { dh[min(63, abs((y[q].toInt() and 255) - (b0[q].toInt() and 255)))]++; dc++; q += 11 }
+    var acc = 0; var noise = 0
+    for (v in 0 until 64) { acc += dh[v]; if (acc >= dc / 2) { noise = v; break } }
+    val core = (noise * 1.8f).coerceIn(3f, 12f)
+    val a0 = 0.45f * strength; val a1 = 1.0f * strength; val a2 = 0.55f * strength
     parallel(h) { y0, y1 ->
         for (i in y0 * w until y1 * w) {
             val p = px[i]; val yy = y[i].toInt() and 255
-            var det = a1 * (yy - (b1[i].toInt() and 255)) + a2 * (yy - (b2[i].toInt() and 255))
+            var det = a0 * (yy - (b0[i].toInt() and 255)) + a1 * (yy - (b1[i].toInt() and 255)) + a2 * (yy - (b2[i].toInt() and 255))
             val m = abs(det)
-            if (m < 4f) det *= m / 4f
+            if (m < core) det *= m / core
             det /= 1f + abs(det) / 70f
             val dy = lut[yy] - yy + det
             val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
@@ -167,7 +183,7 @@ private fun searchShift(a: Gray, b: Gray, cx: Int, cy: Int, range: Int): IntArra
 }
 
 /** Ghép nhiều khung để khử nhiễu: căn lệch (tịnh tiến) rồi lấy trung bình, bỏ điểm khác biệt lớn (vật chuyển động). */
-fun merge(ref: File, others: List<File>): Bitmap {
+fun merge(ref: File, others: List<File>, tol: Int = 36): Bitmap {
     val base = decodeSmall(ref, 1)
     if (others.isEmpty()) return base
     val w = base.width; val h = base.height
@@ -204,7 +220,7 @@ fun merge(ref: File, others: List<File>): Bitmap {
                         val i = y * w + x; val a = px[i]; val q = row[sx]
                         val ar = (a shr 16) and 255; val ag = (a shr 8) and 255; val ab = a and 255
                         val r = (q shr 16) and 255; val g = (q shr 8) and 255; val bl = q and 255
-                        if (abs(ar - r) + abs(ag - g) + abs(ab - bl) > 36) continue
+                        if (abs(ar - r) + abs(ag - g) + abs(ab - bl) > tol) continue
                         val c = cnt[i].toInt(); val n = c + 1
                         px[i] = (0xFF shl 24) or (((ar * c + r + n / 2) / n) shl 16) or
                             (((ag * c + g + n / 2) / n) shl 8) or ((ab * c + bl + n / 2) / n)

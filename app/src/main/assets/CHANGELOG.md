@@ -1,3 +1,10 @@
+## 5.0 #15
+- Ảnh: Chế độ ĐÊM mới. Máy có chế độ đêm của hãng thì dùng chip của máy; không có thì ghép 6 khung, tăng phơi sáng, khử nhiễu màu và kéo sáng vùng tối mà không làm cháy đèn.
+- Ảnh: Chụp trong chỗ tối ở chế độ thường cũng tự kéo sáng và khử nhiễu.
+- Ảnh: Làm nét 3 tầng chi tiết, tự đo độ nhiễu để chỉ làm nét chi tiết thật, không làm nét hạt nhiễu.
+- Bộ lọc: 8 bộ lọc mới (Rực rỡ, Ấm áp, Trong trẻo, Điện ảnh, Phim xưa, Mơ màng, Đen trắng, Noir), xem trực tiếp trên khung ngắm, chỉnh được độ mạnh.
+- Giao diện: Hỗ trợ cầm ngang: ảnh lưu đúng chiều, biểu tượng tự xoay theo máy.
+- Giao diện: Thước cân bằng (bật lưới), nút chụp có vòng tiến trình khi chụp đêm, chọn chế độ dạng viên, thêm zoom 0.5× và 5× nếu máy có.
 ## 4.0 #14
 - Giao diện: Thiết kế lại toàn bộ theo phong cách camera chuyên nghiệp: nền đen, một màu nhấn, chuyển động ngắn gọn, bỏ hiệu ứng rườm rà.
 - Cập nhật: Có mục Cài đặt riêng (biểu tượng bánh răng) để kiểm tra cập nhật bất cứ lúc nào, không cần xoá tab mở lại.

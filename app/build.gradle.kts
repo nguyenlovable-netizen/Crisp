@@ -5,7 +5,7 @@ android {
     defaultConfig {
         applicationId = "com.crisp.app"
         minSdk = 28; targetSdk = 34
-        versionCode = 14; versionName = "4.0"
+        versionCode = 15; versionName = "5.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
@@ -32,6 +32,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$cx")
     implementation("androidx.camera:camera-lifecycle:$cx")
     implementation("androidx.camera:camera-view:$cx")
+    implementation("androidx.camera:camera-extensions:$cx")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 }
 

@@ -13,6 +13,14 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import android.view.OrientationEventListener
+import android.view.Surface
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionsManager
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import kotlin.math.roundToInt
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,6 +96,9 @@ import kotlin.math.sin
 val Bg = Color(0xFF000000); val Panel = Color(0xFF1C1C1E); val Gold = Color(0xFFFFD60A)
 val Dim = Color(0xFF8E8E93); val Ice = Color(0xFFF2F2F7)
 const val OS_NAME = "CIP"   // tên "hệ điều hành" của bạn, đổi tùy ý
+val MODES = listOf("GỐC", "SẮC NÉT", "ĐÊM", "CHÂN DUNG")
+/** Góc xoay giao diện khi cầm ngang (biểu tượng tự xoay theo máy, ảnh lưu đúng chiều). */
+val UiRot = mutableStateOf(0f)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,13 +131,24 @@ fun CameraScreen() {
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(100).build() }
-    val previewView = remember { PreviewView(ctx) }
+    val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     var cam by remember { mutableStateOf<Camera?>(null) }
     var front by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("SẮC NÉT") }
     var liquid by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(false) }
+    var look by remember { mutableStateOf(0) }
+    var lookK by remember { mutableStateOf(1f) }
+    var showLooks by remember { mutableStateOf(false) }
+    var tilt by remember { mutableStateOf(0) }
+    var turn by remember { mutableStateOf(0f) }
+    var em by remember { mutableStateOf<ExtensionsManager?>(null) }
+    var nightExt by remember { mutableStateOf(false) }
+    var hold by remember { mutableStateOf(0) }
+    var holdN by remember { mutableStateOf(0) }
+    var streaming by remember { mutableStateOf(0) }
+    val swatchImg = remember { swatch().asImageBitmap() }
     var zoom by remember { mutableStateOf(1f) }
     var busy by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(0) }
@@ -145,14 +167,60 @@ fun CameraScreen() {
     val curName = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }
     val blinkA by animateFloatAsState(if (blink) 0.85f else 0f, tween(110), label = "blink")
 
-    LaunchedEffect(front) {
-        zoom = 1f
-        val provider = ProcessCameraProvider.getInstance(ctx).get()
-        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-        provider.unbindAll()
-        cam = provider.bindToLifecycle(owner,
-            if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+    val night = mode == "ĐÊM"
+    // Chế độ đêm của chính hãng (nếu máy hỗ trợ) qua CameraX Extensions
+    LaunchedEffect(Unit) {
+        val p = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(ctx).get() }
+        em = withContext(Dispatchers.IO) { runCatching { ExtensionsManager.getInstanceAsync(ctx, p).get() }.getOrNull() }
     }
+    val extOk = remember(em, front) {
+        runCatching { em?.isExtensionAvailable(if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, ExtensionMode.NIGHT) == true }.getOrDefault(false)
+    }
+    val useExt = night && extOk
+    LaunchedEffect(front, useExt) {
+        zoom = 1f
+        val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(ctx).get() }
+        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+        val base = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        provider.unbindAll()
+        cam = try {
+            val sel = if (useExt) em!!.getExtensionEnabledCameraSelector(base, ExtensionMode.NIGHT) else base
+            provider.bindToLifecycle(owner, sel, preview, capture).also { nightExt = useExt }
+        } catch (e: Exception) { nightExt = false; provider.bindToLifecycle(owner, base, preview, capture) }
+    }
+    // Đêm không có chip hãng: tăng phơi sáng +0.7EV, phần còn lại do ghép khung lo
+    LaunchedEffect(cam, night, nightExt) {
+        val c = cam ?: return@LaunchedEffect
+        val es = c.cameraInfo.exposureState
+        if (!es.isExposureCompensationSupported) return@LaunchedEffect
+        val idx = if (night && !nightExt) (0.7f / es.exposureCompensationStep.toFloat()).roundToInt()
+            .coerceIn(es.exposureCompensationRange.lower, es.exposureCompensationRange.upper) else 0
+        runCatching { c.cameraControl.setExposureCompensationIndex(idx) }
+    }
+    LaunchedEffect(look, lookK, streaming) { previewView.showLook(LOOKS[look], lookK) }
+    DisposableEffect(owner) {
+        val ob = androidx.lifecycle.Observer<PreviewView.StreamState> { if (it == PreviewView.StreamState.STREAMING) streaming++ }
+        previewView.previewStreamState.observe(owner, ob)
+        onDispose { previewView.previewStreamState.removeObserver(ob) }
+    }
+    // Cầm ngang: ảnh lưu đúng chiều, biểu tượng xoay theo, có thước cân bằng
+    DisposableEffect(Unit) {
+        val l = object : OrientationEventListener(ctx) {
+            override fun onOrientationChanged(o: Int) {
+                if (o == OrientationEventListener.ORIENTATION_UNKNOWN) return
+                tilt = o
+                val r = when (o) { in 45 until 135 -> Surface.ROTATION_270; in 135 until 225 -> Surface.ROTATION_180; in 225 until 315 -> Surface.ROTATION_90; else -> Surface.ROTATION_0 }
+                capture.targetRotation = r
+                turn = when (r) { Surface.ROTATION_270 -> -90f; Surface.ROTATION_90 -> 90f; else -> 0f }
+            }
+        }
+        if (l.canDetectOrientation()) l.enable()
+        onDispose { l.disable() }
+    }
+    LaunchedEffect(turn) {
+        androidx.compose.animation.core.animate(UiRot.value, turn, animationSpec = tween(320)) { v, _ -> UiRot.value = v }
+    }
+    val thumbImg = remember(thumb) { thumb?.asImageBitmap() }
     LaunchedEffect(flash) { capture.flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
     LaunchedEffect(zoom, cam) {
         val mx = cam?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 1f
@@ -182,17 +250,21 @@ fun CameraScreen() {
         if (busy) return
         busy = true; blink = true
         scope.launch { delay(130); blink = false }
-        val level = when (mode) { "GỐC" -> 0; "SẮC NÉT" -> 1; else -> 2 }
+        val level = when (mode) { "GỐC" -> 0; "CHÂN DUNG" -> 2; else -> 1 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        val frames = if (flash || level == 0) 1 else 3
+        val nightSw = night && !nightExt
+        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 6; else -> 3 }
+        val lk = LOOKS[look]; val lkK = lookK
         scope.launch {
             val stamp = System.currentTimeMillis()
             val files = mutableListOf<File>()
+            holdN = if (frames > 3) frames else 0
             for (k in 0 until frames) {
+                hold = k + 1
                 val f = File(ctx.cacheDir, "s${stamp}_$k.jpg")
                 if (capture.shootTo(ctx, f)) files.add(f)
             }
-            busy = false
+            holdN = 0; busy = false
             if (files.isEmpty()) return@launch
             // Lưu ngay ảnh gốc vào thư viện, không đợi xử lý xong
             val rawUri = withContext(Dispatchers.IO) { saveRaw(ctx, files[0], stamp) }
@@ -201,9 +273,9 @@ fun CameraScreen() {
             fly = thumb
             progress = 0; working++
             try {
-                val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx) { progress = it }.let { it.first to if (level == 0) it.second else natural(it.second) } } }
+                val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx, nightSw) { progress = it }.let { it.first to applyLook(if (level == 0) it.second else natural(it.second), lk, lkK) } } }
                 val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
-                if (level != 0) {
+                if (level != 0 || !lk.none) {
                     withContext(Dispatchers.IO) {
                         saveToGallery(ctx, a, stamp)
                         rawUri?.let { removeMedia(ctx, it) }   // ảnh nâng cấp đã lưu xong thì bỏ bản gốc tạm
@@ -227,7 +299,7 @@ fun CameraScreen() {
 
         // Lớp chạm: vuốt đổi chế độ, chạm để lấy nét
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
-            val modes = listOf("GỐC", "SẮC NÉT", "AI CHÂN DUNG")
+            val modes = MODES
             var total = 0f
             detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
                 if (kotlin.math.abs(total) > 120f) {
@@ -249,6 +321,20 @@ fun CameraScreen() {
                 drawLine(Color(0x40FFFFFF), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                 drawLine(Color(0x40FFFFFF), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
             }
+            if (grid) {
+                // Thước cân bằng: vạch vàng khi máy thẳng (dọc lẫn ngang)
+                val o = tilt; val c = ((o + 45) / 90 * 90) % 360
+                var dev = o - c; if (dev > 180) dev -= 360
+                if (kotlin.math.abs(dev) <= 15) {
+                    val ctr = center; val len = 70.dp.toPx(); val ok = kotlin.math.abs(dev) <= 1
+                    val col = if (ok) Gold else Color.White
+                    rotate(-c.toFloat(), ctr) {
+                        drawLine(col.copy(alpha = .8f), Offset(ctr.x - len - 24.dp.toPx(), ctr.y), Offset(ctr.x - len, ctr.y), 1.5.dp.toPx())
+                        drawLine(col.copy(alpha = .8f), Offset(ctr.x + len, ctr.y), Offset(ctr.x + len + 24.dp.toPx(), ctr.y), 1.5.dp.toPx())
+                    }
+                    rotate(-o.toFloat(), ctr) { drawLine(col, Offset(ctr.x - len, ctr.y), Offset(ctr.x + len, ctr.y), if (ok) 2.dp.toPx() else 1.dp.toPx()) }
+                }
+            }
         }
         focusPt?.let { FocusRing(it) }
 
@@ -259,12 +345,13 @@ fun CameraScreen() {
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn({ flash = !flash }) { drawBolt(if (flash) Gold else Ice, flash) }
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))
+                Box(Modifier.size(40.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Color(0x66000000))
                     .clickable { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, Alignment.Center) {
                     Text(if (timer == 0) "⏱" else "${timer}s", color = if (timer == 0) Ice else Gold, fontSize = 13.sp)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn({ showLooks = !showLooks }) { drawLooks(if (look != 0 || showLooks) Gold else Ice) }
                 IconBtn({ grid = !grid }) { drawGridIcon(if (grid) Gold else Ice) }
                 Box {
                     IconBtn({ showSettings = true }) { drawGear(Ice) }
@@ -277,25 +364,60 @@ fun CameraScreen() {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color.Black)))
             .navigationBarsPadding().padding(top = 48.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (showLooks) {
+                LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(LOOKS.size) { i ->
+                        val sel = i == look
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { look = i; lookK = 1f }) {
+                            Image(thumbImg ?: swatchImg, null,
+                                Modifier.size(58.dp).clip(RoundedCornerShape(14.dp))
+                                    .border(if (sel) 2.dp else 1.dp, if (sel) Gold else Color(0x33FFFFFF), RoundedCornerShape(14.dp)),
+                                contentScale = ContentScale.Crop,
+                                colorFilter = if (LOOKS[i].none) null else ColorFilter.colorMatrix(ColorMatrix(LOOKS[i].matrix(1f))))
+                            Spacer(Modifier.height(6.dp))
+                            Text(LOOKS[i].name, color = if (sel) Gold else Color(0xCCFFFFFF), fontSize = 11.sp)
+                        }
+                    }
+                }
+                if (look != 0) Slider(lookK, { lookK = it }, Modifier.padding(horizontal = 56.dp).height(30.dp),
+                    colors = SliderDefaults.colors(thumbColor = Gold, activeTrackColor = Gold, inactiveTrackColor = Color(0x33FFFFFF)))
+                Spacer(Modifier.height(12.dp))
+            }
+            if (night) {
+                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 6 khung, giữ yên ~2 giây", color = Gold, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 5.dp))
+                Spacer(Modifier.height(10.dp))
+            }
+            val zr = cam?.cameraInfo?.zoomState?.value
+            val stops = buildList {
+                val mn = zr?.minZoomRatio ?: 1f
+                if (mn < 0.99f) add(maxOf(0.5f, mn))
+                add(1f); add(2f)
+                if ((zr?.maxZoomRatio ?: 1f) >= 5f) add(5f)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(1f, 2f).forEach { z ->
+                stops.forEach { z ->
                     val sel = zoom == z
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0x66000000)).clickable { zoom = z }, Alignment.Center) {
-                        Text("${z.toInt()}×", color = if (sel) Gold else Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                    Box(Modifier.size(36.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Color(0x66000000)).clickable { zoom = z }, Alignment.Center) {
+                        Text(if (z < 1f) "${(z * 10).roundToInt() / 10f}" else "${z.toInt()}×", color = if (sel) Gold else Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                listOf("GỐC", "SẮC NÉT", "AI CHÂN DUNG").forEach { m ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                MODES.forEach { m ->
                     val col by animateColorAsState(if (mode == m) Gold else Color(0xB3FFFFFF), tween(200), label = "mode")
-                    Text(m, color = col, fontSize = 13.sp, letterSpacing = 1.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                        modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { mode = m })
+                    val bg by animateColorAsState(if (mode == m) Color(0x2EFFD60A) else Color.Transparent, tween(200), label = "modebg")
+                    Text(m, color = col, fontSize = 12.sp, letterSpacing = 1.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { mode = m }
+                            .padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(Panel)
+                Box(Modifier.size(54.dp).graphicsLayer { rotationZ = UiRot.value }.clip(RoundedCornerShape(10.dp)).background(Panel)
                     .border(1.dp, Color(0x4DFFFFFF), RoundedCornerShape(10.dp))
                     .clickable {
                         if (working > 0) liquid = true
@@ -304,7 +426,7 @@ fun CameraScreen() {
                     thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     if (working > 0) ThumbSpinner()
                 }
-                Shutter(busy || count > 0) {
+                Shutter(busy || count > 0, night, if (holdN > 0) hold / holdN.toFloat() else 0f) {
                     scope.launch {
                         count = timer
                         while (count > 0) { delay(1000); count-- }
@@ -323,7 +445,9 @@ fun CameraScreen() {
         fly?.let { FlyToThumb(it) { fly = null } }
         Pill("Đã lưu", saved, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         Pill("Đã hoàn thiện", done, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
-        if (count > 0) Text("$count", Modifier.align(Alignment.Center), color = Color.White, fontSize = 88.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
+        if (holdN > 0) Text("Giữ yên máy · $hold/$holdN", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
+            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).padding(horizontal = 16.dp, vertical = 8.dp), color = Color.White, fontSize = 14.sp)
+        if (count > 0) Text("$count", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }, color = Color.White, fontSize = 88.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
 
         // Báo có bản mới: nhẹ nhàng, bấm vào để mở trung tâm cập nhật
         update?.let { u ->
@@ -347,14 +471,26 @@ fun CameraScreen() {
 }
 
 @Composable
-fun Shutter(busy: Boolean, onClick: () -> Unit) {
+fun Shutter(busy: Boolean, night: Boolean = false, prog: Float = 0f, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, tween(100), label = "shutter")
-    Box(Modifier.size(78.dp).graphicsLayer { scaleX = s; scaleY = s }
-        .border(3.dp, Color.White, CircleShape).padding(6.dp).clip(CircleShape)
-        .background(if (busy) Color(0xFFBDBDBD) else Color.White)
-        .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick))
+    val p by animateFloatAsState(prog, tween(250), label = "hold")
+    val inner by animateColorAsState(if (busy) Color(0xFFBDBDBD) else if (night) Color(0xFFFFE27A) else Color.White, tween(200), label = "inner")
+    Canvas(Modifier.size(80.dp).graphicsLayer { scaleX = s; scaleY = s }
+        .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick)) {
+        val sw = 3.dp.toPx(); val r = size.minDimension / 2
+        drawCircle(Color.White, r - sw / 2, style = Stroke(sw))
+        if (p > 0f) drawArc(Gold, -90f, 360f * p, false, Offset(sw / 2, sw / 2), Size(size.width - sw, size.height - sw), style = Stroke(sw, cap = StrokeCap.Round))
+        drawCircle(inner, r - 9.dp.toPx())
+    }
+}
+
+fun DrawScope.drawLooks(c: Color) {
+    val r = size.width * 0.27f; val sw = 1.6.dp.toPx()
+    drawCircle(c, r, Offset(size.width * .5f, size.height * .32f), style = Stroke(sw))
+    drawCircle(c, r, Offset(size.width * .32f, size.height * .66f), style = Stroke(sw))
+    drawCircle(c, r, Offset(size.width * .68f, size.height * .66f), style = Stroke(sw))
 }
 
 fun DrawScope.drawGear(c: Color) {
@@ -371,7 +507,7 @@ fun DrawScope.drawGear(c: Color) {
 @Composable
 fun IconBtn(onClick: () -> Unit, size: Int = 40, draw: DrawScope.() -> Unit) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onClick), Alignment.Center) {
-        Canvas(Modifier.size(20.dp)) { draw() }
+        Canvas(Modifier.size(20.dp).graphicsLayer { rotationZ = UiRot.value }) { draw() }
     }
 }
 
