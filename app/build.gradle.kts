@@ -5,7 +5,7 @@ android {
     defaultConfig {
         applicationId = "com.crisp.app"
         minSdk = 28; targetSdk = 34
-        versionCode = 21; versionName = "5.6"
+        versionCode = 24; versionName = "5.9"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {

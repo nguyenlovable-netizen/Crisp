@@ -1,3 +1,14 @@
+## 5.9 #24
+- Chụp: Thước cân bằng chỉ hiện khi bật lưới.
+## 5.8 #23
+- Giao diện: Biểu tượng hẹn giờ mới thay emoji.
+- Chụp: Thước cân bằng tự hiện khi máy nghiêng, kèm số độ.
+- Giao diện: Màn mở đầu máy ảnh bấm chụp và loé sáng.
+## 5.7 #22
+- Giao diện: Bố cục kiểu iPhone, thanh chế độ trượt ở giữa.
+- Ảnh: Chế độ AUTO, AI-CRISP, SHARP.
+- Giao diện: Hiệu ứng viền sáng và tiến độ khi đang tinh chỉnh ảnh.
+- Tốc độ: Xử lý ảnh dùng thêm đa nhân.
 ## 5.6 #21
 - Giao diện: Kính trong hơn, bám khung ngắm theo từng khung hình.
 - Giao diện: Màn Cập nhật phần mềm mới, chỉ hiện bản mới nhất.

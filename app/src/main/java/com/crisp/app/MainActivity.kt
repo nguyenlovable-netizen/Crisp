@@ -104,7 +104,7 @@ import kotlin.math.sin
 val Bg = Color(0xFF000000); val Panel = Color(0xFF1C1C1E); val Gold = Color(0xFFFFD60A)
 val Dim = Color(0xFF8E8E93); val Ice = Color(0xFFF2F2F7)
 const val OS_NAME = "CIP"   // tên "hệ điều hành" của bạn, đổi tùy ý
-val MODES = listOf("GỐC", "SẮC NÉT", "ĐÊM", "CHÂN DUNG")
+val MODES = listOf("AUTO", "AI-CRISP", "SHARP", "ĐÊM", "CHÂN DUNG")
 /** Góc xoay giao diện khi cầm ngang (biểu tượng tự xoay theo máy, ảnh lưu đúng chiều). */
 val UiRot = mutableStateOf(0f)
 /** Nút âm lượng = nút chụp. Trả true nếu đã dùng phím. */
@@ -153,7 +153,7 @@ fun CameraScreen() {
     val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     var cam by remember { mutableStateOf<Camera?>(null) }
     var front by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(prefs.getString("mode", null)?.takeIf { it in MODES } ?: "SẮC NÉT") }
+    var mode by remember { mutableStateOf(prefs.getString("mode", null)?.takeIf { it in MODES } ?: "AUTO") }
     var liquid by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", false)) }
@@ -281,10 +281,11 @@ fun CameraScreen() {
         busy = true; blink = true
         if ((ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL) snd.play(MediaActionSound.SHUTTER_CLICK)
         scope.launch { delay(130); blink = false }
-        val level = when (mode) { "GỐC" -> 0; "CHÂN DUNG" -> 2; else -> 1 }
+        val level = if (mode == "CHÂN DUNG") 2 else 1
+        val strength = when (mode) { "SHARP" -> 1.7f; "AI-CRISP" -> 1.4f; else -> 1.1f }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val nightSw = night && !nightExt
-        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 4; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 70f } == true -> 3; else -> 1 }
+        val frames = when { flash || (night && nightExt) -> 1; night -> 4; mode == "AI-CRISP" -> 3; mode == "SHARP" -> 1; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 70f } == true -> 3; else -> 1 }
         val lk = LOOKS[look]; val lkK = lookK
         scope.launch {
             val stamp = System.currentTimeMillis()
@@ -304,7 +305,7 @@ fun CameraScreen() {
             fly = thumb
             progress = 0; working++
             try {
-                val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx, nightSw) { progress = it }.let { it.first to applyLook(if (level == 0) it.second else natural(it.second), lk, lkK) } } }
+                val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx, nightSw, strength) { progress = it }.let { it.first to applyLook(if (level == 0) it.second else natural(it.second), lk, lkK) } } }
                 val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
                 if (level != 0 || !lk.none) {
                     withContext(Dispatchers.IO) {
@@ -383,24 +384,11 @@ fun CameraScreen() {
                 drawLine(Color(0x40FFFFFF), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                 drawLine(Color(0x40FFFFFF), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
             }
-            if (grid) {
-                // Thước cân bằng: vạch vàng khi máy thẳng (dọc lẫn ngang)
-                val o = tilt; val c = ((o + 45) / 90 * 90) % 360
-                var dev = o - c; if (dev > 180) dev -= 360
-                if (kotlin.math.abs(dev) <= 15) {
-                    val ctr = center; val len = 70.dp.toPx(); val ok = kotlin.math.abs(dev) <= 1
-                    val col = if (ok) Gold else Color.White
-                    rotate(-c.toFloat(), ctr) {
-                        drawLine(col.copy(alpha = .8f), Offset(ctr.x - len - 24.dp.toPx(), ctr.y), Offset(ctr.x - len, ctr.y), 1.5.dp.toPx())
-                        drawLine(col.copy(alpha = .8f), Offset(ctr.x + len, ctr.y), Offset(ctr.x + len + 24.dp.toPx(), ctr.y), 1.5.dp.toPx())
-                    }
-                    rotate(-o.toFloat(), ctr) { drawLine(col, Offset(ctr.x - len, ctr.y), Offset(ctr.x + len, ctr.y), if (ok) 2.dp.toPx() else 1.dp.toPx()) }
-                }
-            }
         }
+        if (grid) LevelLine(tilt)
         focusPt?.let { FocusRing(it) }
         focusPt?.let { p ->
-            Text("☀ ${if (ev > 0) "+" else ""}${(ev * 10).roundToInt() / 10f}", color = Gold, fontSize = 12.sp,
+            Text("EV ${if (ev > 0) "+" else ""}${(ev * 10).roundToInt() / 10f}", color = Gold, fontSize = 12.sp,
                 modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset((p.x + 46.dp.toPx()).roundToInt(), (p.y - 8.dp.toPx()).roundToInt()) })
         }
         if (showZoom) Text("${(zoom * 10).roundToInt() / 10f}×", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
@@ -413,9 +401,9 @@ fun CameraScreen() {
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn({ flash = !flash }) { drawBolt(if (flash) Gold else Ice, flash) }
-                Box(Modifier.size(40.dp).glass().clip(CircleShape)
-                    .clickable { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, Alignment.Center) {
-                    Text(if (timer == 0) "⏱" else "${timer}s", color = if (timer == 0) Ice else Gold, fontSize = 13.sp, modifier = Modifier.graphicsLayer { rotationZ = UiRot.value })
+                Box(contentAlignment = Alignment.Center) {
+                    IconBtn({ timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }) { drawTimer(if (timer == 0) Ice else Gold, timer > 0) }
+                    if (timer > 0) Text("$timer", Modifier.graphicsLayer { rotationZ = UiRot.value }.padding(top = 2.dp), color = Gold, fontSize = 9.sp)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -428,10 +416,8 @@ fun CameraScreen() {
             }
         }
 
-        // Thanh dưới
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x26000000), Color(0x73000000))))
-            .navigationBarsPadding().padding(top = 48.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Thanh dưới kiểu iPhone: zoom nổi trên khung ngắm, bảng đen chứa nút chụp và chế độ
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             androidx.compose.animation.AnimatedVisibility(showLooks,
                 enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.7f, 380f)),
                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -454,11 +440,6 @@ fun CameraScreen() {
                     colors = SliderDefaults.colors(thumbColor = Gold, activeTrackColor = Gold, inactiveTrackColor = Color(0x33FFFFFF)))
                 Spacer(Modifier.height(12.dp))
             } }
-            if (night) {
-                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 4 khung, giữ yên ~1 giây", color = Gold, fontSize = 12.sp,
-                    modifier = Modifier.glass().padding(horizontal = 12.dp, vertical = 5.dp))
-                Spacer(Modifier.height(10.dp))
-            }
             val zr = cam?.cameraInfo?.zoomState?.value
             val stops = buildList {
                 val mn = zr?.minZoomRatio ?: 1f
@@ -466,28 +447,33 @@ fun CameraScreen() {
                 add(1f); add(2f)
                 if ((zr?.maxZoomRatio ?: 1f) >= 5f) add(5f)
             }
-            GlassSegmented(stops.map { if (it < 1f) "${(it * 10).roundToInt() / 10f}" else "${it.toInt()}×" },
-                stops.indexOfFirst { kotlin.math.abs(zoom - it) < 0.05f }, 46.dp) { zoom = stops[it] }
-            Spacer(Modifier.height(12.dp))
-            val modeW = minOf(88.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 32.dp) / MODES.size)
-            GlassSegmented(MODES, MODES.indexOf(mode), modeW) { mode = MODES[it] }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).graphicsLayer { rotationZ = UiRot.value }.glass(16.dp).padding(3.dp).clip(RoundedCornerShape(13.dp))
-                    .clickable {
-                        if (working > 0) liquid = true
-                        else if (compare != null) showCompare = true else showGallery = true
-                    }) {
-                    thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    if (working > 0) ThumbSpinner()
-                }
+            GlassSegmented(stops.map { if (it < 1f) ".5" else "${it.toInt()}×" },
+                stops.indexOfFirst { kotlin.math.abs(zoom - it) < 0.05f }, 44.dp, bare = true) { zoom = stops[it] }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().background(Color.Black).navigationBarsPadding().padding(top = 18.dp, bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 Shutter(busy || count > 0, night, if (holdN > 0) hold / holdN.toFloat() else 0f) { startShot() }
-                IconBtn({ front = !front }, size = 54) { drawFlip(Ice) }
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Chạm: thư viện. Giữ: so sánh trước/sau
+                    Box(Modifier.size(48.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Panel)
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { if (compare != null) showCompare = true },
+                                onTap = { if (working > 0) liquid = true else showGallery = true })
+                        }) {
+                        thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        if (working > 0) ThumbSpinner()
+                    }
+                    ModeCarousel(MODES, MODES.indexOf(mode), Modifier.weight(1f).padding(horizontal = 8.dp)) { mode = MODES[it] }
+                    IconBtn({ front = !front }, size = 48) { drawFlip(Ice) }
+                }
             }
-            // Thư viện: giữ vào đây khi chưa có ảnh nào để xem
-            Spacer(Modifier.height(10.dp))
-            Text(if (working > 0) "Đang hoàn thiện ảnh…" else "Thư viện", color = Color(0xB3FFFFFF), fontSize = 12.sp,
-                modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (working == 0) showGallery = true })
+        }
+
+        if (working > 0 && !liquid) {
+            AiGlow(Modifier.fillMaxSize())
+            Text("✦ AI đang tinh chỉnh $progress%", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 160.dp)
+                .glass().padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp)
         }
 
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = blinkA)))
@@ -526,7 +512,7 @@ fun Shutter(busy: Boolean, night: Boolean = false, prog: Float = 0f, onClick: ()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, tween(100), label = "shutter")
     val p by animateFloatAsState(prog, tween(250), label = "hold")
     val inner by animateColorAsState(if (busy) Color(0xFFBDBDBD) else if (night) Color(0xFFFFE27A) else Color.White, tween(200), label = "inner")
-    Canvas(Modifier.size(80.dp).graphicsLayer { scaleX = s; scaleY = s }.glass()
+    Canvas(Modifier.size(80.dp).graphicsLayer { scaleX = s; scaleY = s }
         .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick)) {
         val sw = 3.dp.toPx(); val r = size.minDimension / 2
         drawCircle(Color(0xB3FFFFFF), r - sw / 2, style = Stroke(sw))

@@ -109,7 +109,8 @@ fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
                 }
             }
         }
-        Text(if (busy) "Đang xử lý…" else "Chạm để so sánh trước và sau", color = Color(0xCCFFFFFF), fontSize = 14.sp,
+        if (busy) AiGlow(Modifier.fillMaxSize(), sparkles = true)
+        Text(if (busy) "✦ AI đang tinh chỉnh…" else "Chạm để so sánh trước và sau", color = Color(0xCCFFFFFF), fontSize = 14.sp,
             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 64.dp))
     }
 }
@@ -144,23 +145,6 @@ fun FocusRing(at: Offset) {
     }
 }
 
-/** Màn mở đầu: tên app hiện nhẹ rồi tan. */
-@Composable
-fun Splash(name: String) {
-    var gone by remember { mutableStateOf(false) }
-    val a = remember { Animatable(0f) }
-    val bg = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
-        a.animateTo(1f, tween(350))
-        kotlinx.coroutines.delay(250)
-        bg.animateTo(0f, tween(350))
-        gone = true
-    }
-    if (!gone) Box(Modifier.fillMaxSize().graphicsLayer { alpha = bg.value }.background(Color.Black), androidx.compose.ui.Alignment.Center) {
-        Text(name, color = Color.White.copy(alpha = a.value), fontSize = 26.sp, letterSpacing = 3.sp)
-    }
-}
-
 /** Ảnh vừa chụp thu nhỏ bay về góc album. */
 @Composable
 fun FlyToThumb(img: Bitmap, onEnd: () -> Unit) {
@@ -168,10 +152,10 @@ fun FlyToThumb(img: Bitmap, onEnd: () -> Unit) {
     LaunchedEffect(img) { p.animateTo(1f, tween(420, easing = FastOutSlowInEasing)); onEnd() }
     Canvas(Modifier.fillMaxSize()) {
         val t = p.value
-        val w = size.width + (54.dp.toPx() - size.width) * t
-        val h = size.width * img.height / img.width * (1 - t) + 54.dp.toPx() * t
-        val cx = size.width / 2 + (71.dp.toPx() - size.width / 2) * t
-        val cy = size.height / 2 + (size.height - 105.dp.toPx() - size.height / 2) * t
+        val w = size.width + (48.dp.toPx() - size.width) * t
+        val h = size.width * img.height / img.width * (1 - t) + 48.dp.toPx() * t
+        val cx = size.width / 2 + (40.dp.toPx() - size.width / 2) * t
+        val cy = size.height / 2 + (size.height - 38.dp.toPx() - size.height / 2) * t
         val r = android.graphics.RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
         drawIntoCanvas { it.nativeCanvas.drawBitmap(img, null, r, Paint(Paint.FILTER_BITMAP_FLAG)) }
     }

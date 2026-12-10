@@ -11,7 +11,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** level: 0 = ảnh gốc, 1 = sắc nét (ghép khung + làm nét). */
-fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = false, onProgress: (Int) -> Unit): Pair<Bitmap, Bitmap> {
+fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = false, strength: Float = STRENGTH, onProgress: (Int) -> Unit): Pair<Bitmap, Bitmap> {
     // chấm độ nét các khung song song trên mọi nhân CPU
     var use = files
     val best = if (files.size == 1) files[0] else {
@@ -23,6 +23,7 @@ fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = fa
     }
     if (level == 0) { val one = decodeSmall(best, 1); return one to one }
     val bmp = try { merge(best, use.filter { it != best }, if (night) 40 else 24) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
+    onProgress(35)
     val before = decodeSmall(best, 2)
     // Tối thì tự kéo sáng, kể cả khi không bật chế độ Đêm
     val dark = meanLuma(bmp)
@@ -32,7 +33,9 @@ fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = fa
         else -> bmp
     }
     if (lit !== bmp) bmp.recycle()
-    val sharp = enhance(lit, if (night || dark < 72f) STRENGTH * 0.9f else STRENGTH)
+    onProgress(55)
+    val sharp = enhance(lit, if (night || dark < 72f) strength * 0.9f else strength)
+    onProgress(90)
     lit.recycle()
     return before to if (level == 2) portrait(sharp) else sharp
 }
@@ -111,12 +114,15 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
     val w = src.width; val h = src.height; val n = w * h
     val px = IntArray(n); src.getPixels(px, 0, w, 0, 0, w, h)
     val y = ByteArray(n); val hist = IntArray(256)
-    for (i in 0 until n) {
-        val p = px[i]
-        val l = (77 * ((p shr 16) and 255) + 150 * ((p shr 8) and 255) + 29 * (p and 255)) shr 8
-        y[i] = l.toByte(); hist[l]++
+    parallel(n) { s0, s1 ->
+        for (i in s0 until s1) {
+            val p = px[i]
+            y[i] = ((77 * ((p shr 16) and 255) + 150 * ((p shr 8) and 255) + 29 * (p and 255)) shr 8).toByte()
+        }
     }
-    fun pct(f: Double): Int { var a = 0L; val t = (n * f).toLong(); for (v in 0..255) { a += hist[v]; if (a >= t) return v }; return 255 }
+    var sampled = 0
+    for (i in 0 until n step 4) { hist[y[i].toInt() and 255]++; sampled++ }
+    fun pct(f: Double): Int { var a = 0L; val t = (sampled * f).toLong(); for (v in 0..255) { a += hist[v]; if (a >= t) return v }; return 255 }
     val lo = pct(0.003).coerceAtMost(25); val hi = pct(0.997).coerceAtLeast(230)
     val lut = FloatArray(256) { v ->
         val t = ((v - lo).toFloat() / (hi - lo)).coerceIn(0f, 1f)

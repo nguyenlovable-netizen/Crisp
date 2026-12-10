@@ -194,7 +194,7 @@ fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color.Transparent, zoom: F
 
 /** Thanh chọn kính: viên kính trượt đàn hồi, giãn theo tốc độ, kéo được bằng ngón tay. */
 @Composable
-fun GlassSegmented(labels: List<String>, selected: Int, itemW: Dp, onSelect: (Int) -> Unit) {
+fun GlassSegmented(labels: List<String>, selected: Int, itemW: Dp, bare: Boolean = false, onSelect: (Int) -> Unit) {
     val pos = remember { Animatable(selected.coerceAtLeast(0).toFloat()) }
     var drag by remember { mutableStateOf<Float?>(null) }
     val pick by rememberUpdatedState(onSelect)
@@ -203,7 +203,7 @@ fun GlassSegmented(labels: List<String>, selected: Int, itemW: Dp, onSelect: (In
         val target = drag ?: selected.toFloat()
         if (target >= 0f) pos.animateTo(target, spring(dampingRatio = 0.68f, stiffness = if (drag != null) 900f else 380f))
     }
-    Box(Modifier.glass().padding(4.dp).width(itemW * labels.size).height(36.dp).pointerInput(itemW) {
+    Box((if (bare) Modifier else Modifier.glass()).padding(4.dp).width(itemW * labels.size).height(36.dp).pointerInput(itemW) {
         fun at(x: Float) = (x / itemW.toPx() - 0.5f).coerceIn(0f, count - 1f)
         detectHorizontalDragGestures(
             onDragStart = { drag = at(it.x) },
