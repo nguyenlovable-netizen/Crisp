@@ -5,13 +5,13 @@ android {
     defaultConfig {
         applicationId = "com.crisp.app"
         minSdk = 28; targetSdk = 34
-        versionCode = 13; versionName = "3.0"
+        versionCode = 14; versionName = "4.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
         create("crisp") {
-            storeFile = file("../crisp.jks"); storePassword = "crisp123456"
-            keyAlias = "crisp"; keyPassword = "crisp123456"
+            storeFile = file("../crisp.jks"); storePassword = System.getenv("KS_PASS")?.takeIf { it.isNotEmpty() } ?: "crisp123456"
+            keyAlias = "crisp"; keyPassword = System.getenv("KS_PASS")?.takeIf { it.isNotEmpty() } ?: "crisp123456"
         }
     }
     buildTypes { release { isMinifyEnabled = false; signingConfig = if (file("../crisp.jks").exists()) signingConfigs.getByName("crisp") else signingConfigs.getByName("debug") } }

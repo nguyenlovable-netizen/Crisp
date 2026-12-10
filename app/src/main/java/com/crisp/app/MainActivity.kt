@@ -22,6 +22,7 @@ import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -84,8 +85,8 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-val Bg = Color(0xFF0E0E10); val Panel = Color(0xFF1A1A1D); val Gold = Color(0xFFC9A66B)
-val Dim = Color(0xFF8A8A90); val Ice = Color(0xFFE6E6EA)
+val Bg = Color(0xFF000000); val Panel = Color(0xFF1C1C1E); val Gold = Color(0xFFFFD60A)
+val Dim = Color(0xFF8E8E93); val Ice = Color(0xFFF2F2F7)
 const val OS_NAME = "CIP"   // tên "hệ điều hành" của bạn, đổi tùy ý
 
 class MainActivity : ComponentActivity() {
@@ -105,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(28.dp))
                     Button(onClick = { ask.launch(perms) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Bg)) { Text("Cho phép camera") }
                 }
-                SplashPro(stringResource(R.string.app_name).uppercase())
+                Splash(stringResource(R.string.app_name))
             }
         }
     }
@@ -137,10 +138,11 @@ fun CameraScreen() {
     var compare by remember { mutableStateOf<Pair<Bitmap, Bitmap>?>(null) }
     var showCompare by remember { mutableStateOf(false) }
     var showGallery by remember { mutableStateOf(false) }
-    var about by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf<Updater.Info?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<Updater.Release?>(null) }
+    var lastCheck by remember { mutableStateOf(0L) }
     val curCode = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() }
-    val curName = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
+    val curName = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" }
     val blinkA by animateFloatAsState(if (blink) 0.85f else 0f, tween(110), label = "blink")
 
     LaunchedEffect(front) {
@@ -156,21 +158,29 @@ fun CameraScreen() {
         val mx = cam?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 1f
         cam?.cameraControl?.setZoomRatio(zoom.coerceAtMost(mx))
     }
-    LaunchedEffect(Unit) { update = Updater.check()?.takeIf { it.code > curCode }; if (update != null) about = true }
+    // Kiểm tra cập nhật mỗi lần mở lại app (cách nhau tối thiểu 5 phút), không cần xoá tab
     DisposableEffect(owner) {
-        val ob = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) Updater.checkPendingUninstall(ctx) }
+        val ob = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) {
+                val now = System.currentTimeMillis()
+                if (now - lastCheck > 5 * 60_000L) {
+                    lastCheck = now
+                    scope.launch { update = Updater.latest()?.takeIf { it.code > curCode } }
+                }
+            }
+        }
         owner.lifecycle.addObserver(ob)
         onDispose { owner.lifecycle.removeObserver(ob) }
     }
 
     var fly by remember { mutableStateOf<Bitmap?>(null) }
     var saved by remember { mutableStateOf(0) }
+    var done by remember { mutableStateOf(0) }
     var timer by remember { mutableStateOf(0) }
-    var shots by remember { mutableStateOf(0) }
     var count by remember { mutableStateOf(0) }
     fun shoot() {
         if (busy) return
-        busy = true; blink = true; shots++
+        busy = true; blink = true
         scope.launch { delay(130); blink = false }
         val level = when (mode) { "GỐC" -> 0; "SẮC NÉT" -> 1; else -> 2 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -184,20 +194,27 @@ fun CameraScreen() {
             }
             busy = false
             if (files.isEmpty()) return@launch
+            // Lưu ngay ảnh gốc vào thư viện, không đợi xử lý xong
+            val rawUri = withContext(Dispatchers.IO) { saveRaw(ctx, files[0], stamp) }
+            saved++
             thumb = withContext(Dispatchers.Default) { decodeSmall(files[0], 8) }
             fly = thumb
             progress = 0; working++
             try {
                 val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx) { progress = it }.let { it.first to if (level == 0) it.second else natural(it.second) } } }
-                // lưu file và tạo ảnh xem trước cùng lúc
                 val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
-                withContext(Dispatchers.IO) { saveToGallery(ctx, a) }
+                if (level != 0) {
+                    withContext(Dispatchers.IO) {
+                        saveToGallery(ctx, a, stamp)
+                        rawUri?.let { removeMedia(ctx, it) }   // ảnh nâng cấp đã lưu xong thì bỏ bản gốc tạm
+                    }
+                }
                 val pv = pvJob.await()
                 thumb = pv.second; compare = pv
-                saved++
+                done++
                 if (Build.VERSION.SDK_INT >= 30) previewView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
             } catch (e: Throwable) {
-                Toast.makeText(ctx, "Không xử lý được ảnh", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Không xử lý được, ảnh gốc đã được lưu", Toast.LENGTH_SHORT).show()
             } finally {
                 working--
                 files.forEach { it.delete() }
@@ -205,10 +222,10 @@ fun CameraScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
 
-        // Lớp chạm để lấy nét + lưới + vòng lấy nét
+        // Lớp chạm: vuốt đổi chế độ, chạm để lấy nét
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             val modes = listOf("GỐC", "SẮC NÉT", "AI CHÂN DUNG")
             var total = 0f
@@ -223,95 +240,98 @@ fun CameraScreen() {
                 val pt = previewView.meteringPointFactory.createPoint(o.x, o.y)
                 cam?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(pt).build())
                 focusPt = o
-                scope.launch { delay(900); focusPt = null }
+                scope.launch { delay(1100); focusPt = null }
             }
         })
         Canvas(Modifier.fillMaxSize()) {
             if (grid) for (i in 1..2) {
                 val x = size.width * i / 3f; val y = size.height * i / 3f
-                drawLine(Color(0x55FFFFFF), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                drawLine(Color(0x55FFFFFF), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                drawLine(Color(0x40FFFFFF), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                drawLine(Color(0x40FFFFFF), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
             }
         }
         focusPt?.let { FocusRing(it) }
 
-        // Thanh trên
+        // Thanh trên: flash, hẹn giờ | lưới, cài đặt
         Row(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent)))
-            .statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
+            .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Box(Modifier.clickable { about = true }) { ShimmerTitle(stringResource(R.string.app_name).uppercase() + if (update != null) " •" else "") }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn({ showGallery = true }) { drawPhotoIcon(Ice) }
-                IconBtn({ grid = !grid }) { drawGridIcon(if (grid) Gold else Ice) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn({ flash = !flash }) { drawBolt(if (flash) Gold else Ice, flash) }
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000))
                     .clickable { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, Alignment.Center) {
                     Text(if (timer == 0) "⏱" else "${timer}s", color = if (timer == 0) Ice else Gold, fontSize = 13.sp)
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn({ grid = !grid }) { drawGridIcon(if (grid) Gold else Ice) }
+                Box {
+                    IconBtn({ showSettings = true }) { drawGear(Ice) }
+                    if (update != null) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                }
+            }
         }
 
         // Thanh dưới
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE0E0E10), Color(0xFF0E0E10))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color.Black)))
             .navigationBarsPadding().padding(top = 48.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(1f, 2f).forEach { z ->
                     val sel = zoom == z
-                    val zs by animateFloatAsState(if (sel) 1.18f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f), label = "zoom")
-                    Box(Modifier.graphicsLayer(scaleX = zs, scaleY = zs).size(38.dp).clip(CircleShape).background(Color(0x88000000))
-                        .border(1.dp, if (sel) Gold else Color(0x33FFFFFF), CircleShape)
-                        .clickable { zoom = z }, Alignment.Center) {
-                        Text("${z.toInt()}×", color = if (sel) Gold else Ice, fontSize = 13.sp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                listOf("GỐC", "SẮC NÉT", "AI CHÂN DUNG").forEach { m ->
-                    val sel = mode == m
-                    val ms by animateFloatAsState(if (sel) 1.2f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f), label = "mode")
-                    Column(Modifier.graphicsLayer(scaleX = ms, scaleY = ms).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { mode = m },
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(m, color = if (sel) Gold else Dim, fontSize = 13.sp, letterSpacing = 2.sp)
-                        Spacer(Modifier.height(5.dp))
-                        Box(Modifier.size(4.dp).clip(CircleShape).background(if (sel) Gold else Color.Transparent))
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0x66000000)).clickable { zoom = z }, Alignment.Center) {
+                        Text("${z.toInt()}×", color = if (sel) Gold else Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                listOf("GỐC", "SẮC NÉT", "AI CHÂN DUNG").forEach { m ->
+                    val col by animateColorAsState(if (mode == m) Gold else Color(0xB3FFFFFF), tween(200), label = "mode")
+                    Text(m, color = col, fontSize = 13.sp, letterSpacing = 1.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { mode = m })
+                }
+            }
+            Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
-                    .border(1.dp, Gold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                Box(Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(Panel)
+                    .border(1.dp, Color(0x4DFFFFFF), RoundedCornerShape(10.dp))
                     .clickable {
                         if (working > 0) liquid = true
                         else if (compare != null) showCompare = true else showGallery = true
                     }) {
                     thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                    if (working > 0) Spinner()
+                    if (working > 0) ThumbSpinner()
                 }
-                Halo { Shutter(busy || count > 0) {
+                Shutter(busy || count > 0) {
                     scope.launch {
                         count = timer
                         while (count > 0) { delay(1000); count-- }
                         shoot()
                     }
-                } }
+                }
                 IconBtn({ front = !front }, size = 54) { drawFlip(Ice) }
             }
-            if (working > 0) { Spacer(Modifier.height(10.dp)); Text("Đang hoàn thiện ảnh…", color = Gold, fontSize = 12.sp, letterSpacing = 1.sp) }
+            // Thư viện: giữ vào đây khi chưa có ảnh nào để xem
+            Spacer(Modifier.height(10.dp))
+            Text(if (working > 0) "Đang hoàn thiện ảnh…" else "Thư viện", color = Color(0xB3FFFFFF), fontSize = 12.sp,
+                modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (working == 0) showGallery = true })
         }
 
-        Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = blinkA)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = blinkA)))
         fly?.let { FlyToThumb(it) { fly = null } }
-        Shockwave(shots)
-        Sparkles(saved, 0.5f, 0.12f)
-        Pill(mode, mode, Modifier.align(Alignment.Center))
-        ModeFlash(mode)
-        WorkGlow(working > 0)
-        Pill("ĐÃ LƯU ✓", saved, Modifier.align(Alignment.TopCenter).padding(top = 110.dp))
-        if (count > 0) Text("$count", Modifier.align(Alignment.Center), color = Color.White, fontSize = 96.sp)
+        Pill("Đã lưu", saved, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
+        Pill("Đã hoàn thiện", done, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
+        if (count > 0) Text("$count", Modifier.align(Alignment.Center), color = Color.White, fontSize = 88.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
+
+        // Báo có bản mới: nhẹ nhàng, bấm vào để mở trung tâm cập nhật
+        update?.let { u ->
+            if (!showSettings) Text("Có bản ${u.name} · Cập nhật", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).clickable { showSettings = true }
+                    .padding(horizontal = 14.dp, vertical = 8.dp))
+        }
 
         BackHandler(enabled = liquid) { liquid = false }
         BackHandler(enabled = showGallery || showCompare) { if (showCompare) showCompare = false else showGallery = false }
@@ -321,29 +341,30 @@ fun CameraScreen() {
             liquid = false
             if (working == 0 && compare != null) showCompare = true
         } }
+        BackHandler(enabled = showSettings) { showSettings = false }
+        if (showSettings) SettingsScreen(curName, curCode, { update = it }) { showSettings = false }
     }
-
-    if (about) AlertDialog(
-        onDismissRequest = { about = false }, containerColor = Panel,
-        title = { Text("$OS_NAME $curName", color = Gold) },
-        text = { Text(update?.let { "Có bản mới ${it.name}\n${it.notes}" } ?: "Bạn đang dùng bản mới nhất.", color = Ice) },
-        confirmButton = {
-            if (update != null) TextButton(onClick = { Updater.install(ctx, update!!); about = false }) { Text("Cập nhật", color = Gold) }
-            else TextButton(onClick = { about = false }) { Text("Đóng", color = Gold) }
-        },
-        dismissButton = { if (update != null) TextButton(onClick = { about = false }) { Text("Để sau", color = Dim) } })
 }
 
 @Composable
 fun Shutter(busy: Boolean, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) 0.88f else 1f, tween(90), label = "shutter")
-    Box(Modifier.size(84.dp).graphicsLayer { scaleX = s; scaleY = s }
-        .border(2.dp, Color.White, CircleShape).padding(6.dp).clip(CircleShape)
-        .background(Color(0xFFF4F1EA))
-        .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick), Alignment.Center) {
-        if (busy) CircularProgressIndicator(Modifier.size(30.dp), color = Bg, strokeWidth = 3.dp)
+    val s by animateFloatAsState(if (pressed) 0.9f else 1f, tween(100), label = "shutter")
+    Box(Modifier.size(78.dp).graphicsLayer { scaleX = s; scaleY = s }
+        .border(3.dp, Color.White, CircleShape).padding(6.dp).clip(CircleShape)
+        .background(if (busy) Color(0xFFBDBDBD) else Color.White)
+        .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick))
+}
+
+fun DrawScope.drawGear(c: Color) {
+    val cx = size.width / 2; val cy = size.height / 2; val sw = 1.8.dp.toPx()
+    drawCircle(c, size.width * 0.16f, Offset(cx, cy), style = Stroke(sw))
+    drawCircle(c, size.width * 0.34f, Offset(cx, cy), style = Stroke(sw))
+    for (i in 0 until 8) {
+        val a = i * 0.7853982f
+        drawLine(c, Offset(cx + cos(a) * size.width * 0.34f, cy + sin(a) * size.width * 0.34f),
+            Offset(cx + cos(a) * size.width * 0.5f, cy + sin(a) * size.width * 0.5f), sw * 1.5f, StrokeCap.Round)
     }
 }
 
@@ -388,7 +409,7 @@ fun DrawScope.drawFlip(c: Color) {
 fun CompareView(before: Bitmap, after: Bitmap, onClose: () -> Unit) {
     var frac by remember { mutableStateOf(1f) }
     LaunchedEffect(Unit) {
-        androidx.compose.animation.core.animate(1f, 0.5f, animationSpec = tween(1100)) { v, _ -> frac = v }
+        androidx.compose.animation.core.animate(1f, 0.5f, animationSpec = tween(700)) { v, _ -> frac = v }
     }
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) {
         detectHorizontalDragGestures { change, _ -> change.consume(); frac = (change.position.x / size.width).coerceIn(0f, 1f) }
@@ -399,11 +420,13 @@ fun CompareView(before: Bitmap, after: Bitmap, onClose: () -> Unit) {
             contentScale = ContentScale.Fit)
         Canvas(Modifier.fillMaxSize()) {
             val x = size.width * frac
-            drawLine(Gold, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
-            drawCircle(Gold, 14.dp.toPx(), Offset(x, size.height / 2))
+            drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
+            drawCircle(Color.White, 16.dp.toPx(), Offset(x, size.height / 2))
+            drawCircle(Color.Black, 2.dp.toPx(), Offset(x - 6.dp.toPx(), size.height / 2))
+            drawCircle(Color.Black, 2.dp.toPx(), Offset(x + 6.dp.toPx(), size.height / 2))
         }
-        Text("TRƯỚC", color = Ice, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(24.dp))
-        Text("SAU", color = Gold, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(24.dp))
+        Text("Trước", color = Ice, fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(24.dp))
+        Text("Sau", color = Ice, fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(24.dp))
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(40.dp).clip(CircleShape)
             .background(Color(0x99000000)).clickable { onClose() }, Alignment.Center) {
             Text("✕", color = Ice, fontSize = 16.sp)
@@ -411,16 +434,16 @@ fun CompareView(before: Bitmap, after: Bitmap, onClose: () -> Unit) {
     }
 }
 
-fun saveToGallery(ctx: Context, bmp: Bitmap) {
+fun saveToGallery(ctx: Context, bmp: Bitmap, stamp: Long = System.currentTimeMillis()) {
     if (Build.VERSION.SDK_INT < 29) {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Crisp").apply { mkdirs() }
-        val f = File(dir, "Crisp_${System.currentTimeMillis()}.jpg")
+        val f = File(dir, "Crisp_$stamp.jpg")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 97, it) }
         MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf("image/jpeg"), null)
         return
     }
     val v = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "Crisp_${System.currentTimeMillis()}.jpg")
+        put(MediaStore.Images.Media.DISPLAY_NAME, "Crisp_$stamp.jpg")
         put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Crisp")
     }
@@ -474,7 +497,7 @@ fun GalleryView(onClose: () -> Unit) {
     var open by remember { mutableStateOf(-1) }
     LaunchedEffect(Unit) { uris = withContext(Dispatchers.IO) { queryImages(ctx) } }
     BackHandler(enabled = open >= 0) { open = -1 }
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) {
         val list = uris
         if (list == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Gold)
         else if (list.isEmpty()) Text("Chưa có ảnh nào", color = Dim, modifier = Modifier.align(Alignment.Center))
@@ -502,7 +525,7 @@ fun GalleryView(onClose: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("THƯ VIỆN", color = Gold, fontSize = 15.sp, letterSpacing = 3.sp)
+            Text("Thư viện", color = Color.White, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x99000000))
                 .clickable { if (open >= 0) open = -1 else onClose() }, Alignment.Center) { Text("✕", color = Ice, fontSize = 16.sp) }
         }
@@ -514,4 +537,33 @@ object ThumbCache {
     val c = object : android.util.LruCache<Uri, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
         override fun sizeOf(key: Uri, value: Bitmap): Int = value.byteCount
     }
+}
+
+/** Chép nguyên file ảnh vừa chụp vào thư viện ngay lập tức (nhanh, không xử lý). Trả về Uri để xoá sau nếu ảnh nâng cấp đã lưu. */
+fun saveRaw(ctx: Context, src: File, stamp: Long): Uri? = try {
+    if (Build.VERSION.SDK_INT < 29) {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Crisp").apply { mkdirs() }
+        val f = File(dir, "Crisp_${stamp}_goc.jpg")
+        src.copyTo(f, overwrite = true)
+        MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf("image/jpeg"), null)
+        Uri.fromFile(f)
+    } else {
+        val v = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "Crisp_${stamp}_goc.jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Crisp")
+        }
+        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+        if (uri != null) ctx.contentResolver.openOutputStream(uri)?.use { o -> src.inputStream().use { it.copyTo(o) } }
+        uri
+    }
+} catch (e: Exception) { null }
+
+fun removeMedia(ctx: Context, uri: Uri) {
+    try {
+        if (uri.scheme == "file") {
+            val f = File(uri.path ?: return)
+            f.delete(); MediaScannerConnection.scanFile(ctx, arrayOf(f.path), null, null)
+        } else ctx.contentResolver.delete(uri, null, null)
+    } catch (e: Exception) { }
 }

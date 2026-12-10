@@ -15,26 +15,38 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
         with: { gradle-version: 8.7 }
       - name: Khoa ky app
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
-          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > crisp.jks
+          echo "$KS_B64" | base64 -d > crisp.jks
           test -s crisp.jks || { echo "THIEU secret KEYSTORE_B64"; exit 1; }
-      - run: gradle assembleRelease --no-daemon
-      - name: Tao version.json
+      - name: Build
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: gradle assembleRelease --no-daemon
+      - name: Dong goi ban phat hanh
         run: |
           F=app/build.gradle.kts
           CODE=$(grep -oP 'versionCode = \K[0-9]+' $F)
           NAME=$(grep -oP 'versionName = "\K[^"]+' $F)
           PKG=$(grep -oP 'applicationId = "\K[^"]+' $F)
-          NOTES=$(head -c 400 CHANGELOG.txt 2>/dev/null | tr '\n' ' ' | tr -d '"\\')
           cp app/build/outputs/apk/release/app-release.apk Crisp.apk
+          SHA=$(sha256sum Crisp.apk | cut -d' ' -f1)
+          echo "$SHA  Crisp.apk" > Crisp.apk.sha256
+          awk -v v="$NAME" '/^## /{p=($2==v)} p' app/src/main/assets/CHANGELOG.md | tail -n +2 > notes.md
+          [ -s notes.md ] || echo "- Cập nhật $NAME" > notes.md
+          NOTES=$(head -c 600 notes.md | tr '\n' ' ' | tr -d '"\\')
           URL="https://github.com/${{ github.repository }}/releases/latest/download/Crisp.apk"
-          printf '{"versionCode":%s,"versionName":"%s","package":"%s","apk":"%s","notes":"%s"}' "$CODE" "$NAME" "$PKG" "$URL" "$NOTES" > version.json
+          printf '{"versionCode":%s,"versionName":"%s","package":"%s","apk":"%s","sha256":"%s","notes":"%s"}' "$CODE" "$NAME" "$PKG" "$URL" "$SHA" "$NOTES" > version.json
           echo "CODE=$CODE" >> $GITHUB_ENV
+          echo "NAME=$NAME" >> $GITHUB_ENV
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.CODE }}
-          name: Crisp v${{ env.CODE }}
+          name: Crisp ${{ env.NAME }}
+          body_path: notes.md
           make_latest: true
           files: |
             Crisp.apk
             version.json
+            Crisp.apk.sha256

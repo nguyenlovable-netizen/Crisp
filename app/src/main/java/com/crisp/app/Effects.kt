@@ -6,6 +6,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.CornerRadius
@@ -80,168 +81,83 @@ fun softBlur(src: Bitmap): Bitmap {
     return Bitmap.createBitmap(a, w, h, Bitmap.Config.ARGB_8888)
 }
 
-/** Xem ảnh đang xử lý: kính mờ, ánh sáng trôi, viền vàng chạy; xong thì ảnh nét lan ra từ giữa. */
+/** Màn xử lý: ảnh mờ nhẹ có vệt sáng quét chậm, xong thì chuyển mượt sang ảnh nét. */
 @Composable
 fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
     val sharp = remember(img) { img.asImageBitmap() }
     val frost = remember(img) { softBlur(img).asImageBitmap() }
-    val t = rememberInfiniteTransition(label = "glass")
-    val ph by t.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "ph")
-    val reveal by animateFloatAsState(if (busy) 0f else 1f, tween(1100, easing = FastOutSlowInEasing), label = "reveal")
-    val enter = remember { Animatable(0.85f) }
-    LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 200f)) }
-    Box(Modifier.fillMaxSize().background(Bg).clickable { onClose() }) {
-        Aurora()
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val ph by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "ph")
+    val reveal by animateFloatAsState(if (busy) 0f else 1f, tween(500), label = "reveal")
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, tween(220)) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter.value }.background(Color.Black).clickable { onClose() }) {
         Canvas(Modifier.fillMaxSize()) {
-            val tau = 6.2832f
-            val breathe = 1f + 0.012f * kotlin.math.sin(ph * tau * 2) * (1f - reveal)
-            val fit = minOf((size.width - 32.dp.toPx()) / img.width, size.height * 0.72f / img.height) * enter.value * breathe
+            val fit = minOf((size.width - 48.dp.toPx()) / img.width, size.height * 0.7f / img.height)
             val w = img.width * fit; val h = img.height * fit
             val left = (size.width - w) / 2; val top = (size.height - h) / 2
             val at = IntOffset(left.toInt(), top.toInt()); val box = IntSize(w.toInt(), h.toInt())
-            val corner = CornerRadius(24.dp.toPx())
-            val shape = Path().apply { addRoundRect(RoundRect(left, top, left + w, top + h, corner)) }
-            val mid = Offset(size.width / 2, size.height / 2)
+            val shape = Path().apply { addRoundRect(RoundRect(left, top, left + w, top + h, CornerRadius(16.dp.toPx()))) }
             clipPath(shape) {
                 drawImage(frost, dstOffset = at, dstSize = box)
-                drawRect(Color.Black.copy(alpha = 0.18f))
-                // các khối sáng trôi chậm như chất lỏng
-                listOf(Gold, Color.White, Color(0xFFB98BFF)).forEachIndexed { i, c ->
-                    val q = ph * tau + i * tau / 3
-                    val o = Offset(mid.x + w * 0.35f * kotlin.math.cos(q), mid.y + h * 0.3f * kotlin.math.sin(q * 2))
-                    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.22f), Color.Transparent), o, w * 0.6f), w * 0.6f, o)
-                }
-                // sóng lan từ giữa
-                for (i in 0..2) {
-                    val q = (ph * 3 + i / 3f) % 1f
-                    drawCircle(Color.White.copy(alpha = 0.28f * (1f - q)), q * w * 0.8f, mid, style = Stroke(1.dp.toPx()))
-                }
-                // bụi vàng bay lên
-                for (i in 0 until 26) {
-                    val q = (ph * (1 + i % 3) + i * 0.137f) % 1f
-                    drawCircle(Gold.copy(alpha = kotlin.math.sin(q * 3.1416f) * 0.8f), (1 + i % 3).dp.toPx(),
-                        Offset(left + w * ((i * 0.618f) % 1f), top + h * (1f - q)))
-                }
-                // tia sáng quét lên xuống khi đang xử lý
+                drawImage(sharp, dstOffset = at, dstSize = box, alpha = reveal)
                 if (busy) {
-                    val by = top + h * (0.5f + 0.5f * kotlin.math.sin(ph * tau * 3))
-                    val band = 40.dp.toPx()
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Gold.copy(alpha = 0.35f), Color.Transparent), by - band, by + band),
-                        Offset(left, by - band), Size(w, band * 2))
-                    drawLine(Color.White.copy(alpha = 0.7f), Offset(left, by), Offset(left + w, by), 1.5.dp.toPx())
+                    val bx = left - w * 0.3f + w * 1.6f * ph
+                    val bw = w * 0.25f
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), bx - bw, bx + bw),
+                        Offset(bx - bw, top), Size(bw * 2, h))
                 }
-                // ảnh nét lan ra khi xong
-                if (reveal > 0f) {
-                    val radius = reveal * kotlin.math.hypot(w, h) * 0.55f
-                    clipPath(Path().apply { addOval(Rect(mid, radius)) }) { drawImage(sharp, dstOffset = at, dstSize = box) }
-                    if (reveal < 1f) drawCircle(Gold.copy(alpha = 1f - reveal), radius, mid, style = Stroke(3.dp.toPx()))
-                }
-                // chùm tia nổ ra khi ảnh nét hiện lên
-                if (reveal > 0.02f && reveal < 0.98f) for (i in 0 until 40) {
-                    val ang = i * 2.39996f
-                    val d = reveal * w * (0.25f + (i % 7) * 0.09f)
-                    drawCircle(Color.White.copy(alpha = 1f - reveal), (2 + i % 3).dp.toPx(),
-                        Offset(mid.x + d * kotlin.math.cos(ang), mid.y + d * kotlin.math.sin(ang)))
-                }
-            }
-            // viền vàng chạy quanh khung
-            rotate(0f) {
-                drawRoundRect(Brush.sweepGradient(
-                    0f to Color.Transparent, ph to Color.Transparent, minOf(ph + 0.12f, 1f) to Gold,
-                    minOf(ph + 0.13f, 1f) to Color.Transparent, 1f to Color.Transparent, center = mid),
-                    Offset(left, top), Size(w, h), corner, style = Stroke(2.dp.toPx()))
             }
         }
-        Text(if (busy) "ĐANG HOÀN THIỆN" else "CHẠM ĐỂ SO SÁNH", color = Gold, fontSize = 12.sp, letterSpacing = 5.sp,
-            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 56.dp)
-                .graphicsLayer { alpha = if (busy) 0.65f + 0.35f * kotlin.math.sin(ph * 31.4f) else 1f })
+        Text(if (busy) "Đang xử lý…" else "Chạm để so sánh trước và sau", color = Color(0xCCFFFFFF), fontSize = 14.sp,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 64.dp))
     }
 }
 
-/** Vòng xoay chuyển màu trên ảnh nhỏ khi đang xử lý. */
+/** Vòng xoay nhỏ trên ảnh thu nhỏ khi đang xử lý. */
 @Composable
-fun Spinner() {
-    val t = rememberInfiniteTransition(label = "spin")
-    val a by t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
-    Canvas(Modifier.fillMaxSize().background(Color(0x66000000)).padding(10.dp)) {
-        drawArc(Gold, a, 100f, false, style = Stroke(3.dp.toPx()))
-        drawArc(Ice, a + 180f, 60f, false, style = Stroke(3.dp.toPx()))
+fun ThumbSpinner() {
+    Box(Modifier.fillMaxSize().background(Color(0x88000000)), androidx.compose.ui.Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
     }
 }
 
-/** Vòng sáng "thở" và vòng sáng xoay quanh nút chụp. */
-@Composable
-fun Halo(content: @Composable () -> Unit) {
-    val t = rememberInfiniteTransition(label = "halo")
-    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1800)), label = "p")
-    val rot by t.animateFloat(0f, 360f, infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "rot")
-    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            val r0 = size.minDimension / 2
-            drawCircle(Gold.copy(alpha = 0.5f * (1f - p)), r0 * (1f + 0.3f * p), style = Stroke(2.dp.toPx()))
-            val p2 = (p + 0.5f) % 1f
-            drawCircle(Gold.copy(alpha = 0.3f * (1f - p2)), r0 * (1f + 0.3f * p2), style = Stroke(1.dp.toPx()))
-            rotate(rot) {
-                drawCircle(Brush.sweepGradient(listOf(Color.Transparent, Gold, Color.Transparent, Color.Transparent), center),
-                    r0 * 1.12f, style = Stroke(2.dp.toPx()))
-            }
-        }
-        content()
-    }
-}
-
-/** Khung lấy nét 4 góc co vào chỗ chạm, kèm sóng mờ. */
+/** Khung lấy nét vuông kiểu camera điện thoại: co nhẹ vào chỗ chạm rồi mờ dần. */
 @Composable
 fun FocusRing(at: Offset) {
-    val r = remember(at) { Animatable(70f) }
-    val a = remember(at) { Animatable(0f) }
-    LaunchedEffect(at) { r.animateTo(34f, spring(dampingRatio = 0.45f, stiffness = 300f)) }
-    LaunchedEffect(at) { a.animateTo(1f, tween(120)) }
+    val s = remember(at) { Animatable(1.35f) }
+    val a = remember(at) { Animatable(1f) }
+    LaunchedEffect(at) {
+        s.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        kotlinx.coroutines.delay(500)
+        a.animateTo(0f, tween(250))
+    }
     Canvas(Modifier.fillMaxSize()) {
-        val h = r.value.dp.toPx(); val len = h * 0.38f; val sw = 2.dp.toPx()
-        val al = a.value.coerceIn(0f, 1f)
-        fun corner(sx: Float, sy: Float) {
-            val cx = at.x + sx * h; val cy = at.y + sy * h
-            drawLine(Gold.copy(alpha = al), Offset(cx, cy), Offset(cx - sx * len, cy), sw, androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(Gold.copy(alpha = al), Offset(cx, cy), Offset(cx, cy - sy * len), sw, androidx.compose.ui.graphics.StrokeCap.Round)
-        }
-        corner(1f, 1f); corner(-1f, 1f); corner(1f, -1f); corner(-1f, -1f)
-        drawCircle(Gold.copy(alpha = 0.9f * al), 3.dp.toPx(), at)
-        val fade = (1f - (r.value - 34f) / 36f).coerceIn(0f, 1f)
-        drawCircle(Gold.copy(alpha = 0.25f * fade), h * 1.3f, at, style = Stroke(1.dp.toPx()))
+        val half = 38.dp.toPx() * s.value
+        val c = Gold.copy(alpha = a.value.coerceIn(0f, 1f))
+        val sw = 1.2.dp.toPx(); val tk = 6.dp.toPx()
+        drawRect(c, Offset(at.x - half, at.y - half), Size(half * 2, half * 2), style = Stroke(sw))
+        drawLine(c, Offset(at.x, at.y - half), Offset(at.x, at.y - half + tk), sw)
+        drawLine(c, Offset(at.x, at.y + half), Offset(at.x, at.y + half - tk), sw)
+        drawLine(c, Offset(at.x - half, at.y), Offset(at.x - half + tk, at.y), sw)
+        drawLine(c, Offset(at.x + half, at.y), Offset(at.x + half - tk, at.y), sw)
     }
 }
 
-/** Tên app có vệt sáng chạy qua. */
-@Composable
-fun ShimmerTitle(text: String) {
-    val t = rememberInfiniteTransition(label = "shine")
-    val x by t.animateFloat(-300f, 900f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "x")
-    Text(text, style = TextStyle(brush = Brush.linearGradient(listOf(Gold, Color.White, Gold),
-        start = Offset(x, 0f), end = Offset(x + 180f, 0f)), fontSize = 17.sp, letterSpacing = 3.sp))
-}
-
-/** Màn mở đầu: tên thương hiệu hiện dần rồi tan. */
+/** Màn mở đầu: tên app hiện nhẹ rồi tan. */
 @Composable
 fun Splash(name: String) {
     var gone by remember { mutableStateOf(false) }
-    val a = remember { Animatable(1f) }
-    val p = remember { Animatable(0f) }
+    val a = remember { Animatable(0f) }
+    val bg = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
-        p.animateTo(1f, tween(900))
-        kotlinx.coroutines.delay(300)
-        a.animateTo(0f, tween(450))
+        a.animateTo(1f, tween(350))
+        kotlinx.coroutines.delay(250)
+        bg.animateTo(0f, tween(350))
         gone = true
     }
-    if (!gone) Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }.background(Bg), androidx.compose.ui.Alignment.Center) {
-        Column(Modifier.graphicsLayer { alpha = p.value; translationY = (1f - p.value) * 40f },
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-            Text(name, color = Gold, fontSize = 24.sp, letterSpacing = 8.sp)
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.width((120 * p.value).dp).height(1.dp).background(Gold))
-            Spacer(Modifier.height(14.dp))
-            Text("CAMERA", color = Dim, fontSize = 11.sp, letterSpacing = 6.sp)
-        }
+    if (!gone) Box(Modifier.fillMaxSize().graphicsLayer { alpha = bg.value }.background(Color.Black), androidx.compose.ui.Alignment.Center) {
+        Text(name, color = Color.White.copy(alpha = a.value), fontSize = 26.sp, letterSpacing = 3.sp)
     }
 }
 
@@ -249,7 +165,7 @@ fun Splash(name: String) {
 @Composable
 fun FlyToThumb(img: Bitmap, onEnd: () -> Unit) {
     val p = remember(img) { Animatable(0f) }
-    LaunchedEffect(img) { p.animateTo(1f, tween(520, easing = FastOutSlowInEasing)); onEnd() }
+    LaunchedEffect(img) { p.animateTo(1f, tween(420, easing = FastOutSlowInEasing)); onEnd() }
     Canvas(Modifier.fillMaxSize()) {
         val t = p.value
         val w = size.width + (54.dp.toPx() - size.width) * t
@@ -261,7 +177,7 @@ fun FlyToThumb(img: Bitmap, onEnd: () -> Unit) {
     }
 }
 
-/** Nhãn trượt xuống rồi tự ẩn, dùng khi đổi chế độ và khi lưu ảnh. */
+/** Nhãn nhỏ trượt xuống rồi tự ẩn, dùng khi lưu ảnh. */
 @Composable
 fun Pill(text: String, key: Any, modifier: Modifier) {
     val a = remember { Animatable(0f) }
@@ -269,14 +185,11 @@ fun Pill(text: String, key: Any, modifier: Modifier) {
     LaunchedEffect(key) {
         if (first) { first = false; return@LaunchedEffect }
         a.snapTo(0f)
-        a.animateTo(1f, spring(dampingRatio = 0.55f))
-        kotlinx.coroutines.delay(900)
-        a.animateTo(0f, tween(300))
+        a.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        kotlinx.coroutines.delay(1100)
+        a.animateTo(0f, tween(250))
     }
-    Text(text, color = Gold, fontSize = 13.sp, letterSpacing = 3.sp,
-        modifier = modifier.graphicsLayer {
-            alpha = a.value.coerceIn(0f, 1f); translationY = (a.value - 1f) * 60f
-        }.clip(RoundedCornerShape(30.dp)).background(Color(0xCC0E0E10))
-            .border(1.dp, Gold.copy(alpha = 0.5f), RoundedCornerShape(30.dp))
-            .padding(horizontal = 22.dp, vertical = 10.dp))
+    Text(text, color = Color.White, fontSize = 13.sp,
+        modifier = modifier.graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (a.value - 1f) * 24f }
+            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).padding(horizontal = 16.dp, vertical = 8.dp))
 }
