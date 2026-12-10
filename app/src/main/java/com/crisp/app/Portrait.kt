@@ -25,8 +25,9 @@ fun portrait(src: Bitmap): Bitmap = try {
         val tiny = Bitmap.createScaledBitmap(small, maxOf(1, small.width / 5), maxOf(1, small.height / 5), true)
         val blur = Bitmap.createScaledBitmap(tiny, w, h, true)
         val px = IntArray(w * h); src.getPixels(px, 0, w, 0, 0, w, h)
+        parallel(h) { r0, r1 ->
         val row = IntArray(w)
-        for (y in 0 until h) {
+        for (y in r0 until r1) {
             blur.getPixels(row, 0, w, 0, y, w, 1)
             val fy = y * (mh - 1f) / (h - 1); val y0 = fy.toInt(); val y1 = minOf(y0 + 1, mh - 1); val dy = fy - y0
             for (x in 0 until w) {
@@ -41,6 +42,7 @@ fun portrait(src: Bitmap): Bitmap = try {
                 val b = ((p and 255) * a + (q and 255) * (256 - a)) shr 8
                 px[y * w + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
+        }
         }
         Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }

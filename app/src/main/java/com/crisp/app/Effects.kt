@@ -50,9 +50,11 @@ fun natural(src: Bitmap): Bitmap {
         }
     }
     val lr = lut(r); val lg = lut(g); val lb = lut(b)
-    for (i in px.indices) {
-        val p = px[i]
-        px[i] = (0xFF shl 24) or (lr[(p shr 16) and 255] shl 16) or (lg[(p shr 8) and 255] shl 8) or lb[p and 255]
+    parallel(px.size) { s0, s1 ->
+        for (i in s0 until s1) {
+            val p = px[i]
+            px[i] = (0xFF shl 24) or (lr[(p shr 16) and 255] shl 16) or (lg[(p shr 8) and 255] shl 8) or lb[p and 255]
+        }
     }
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }

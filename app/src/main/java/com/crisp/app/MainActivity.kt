@@ -77,6 +77,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.cos
@@ -188,10 +189,13 @@ fun CameraScreen() {
             progress = 0; working++
             try {
                 val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx) { progress = it }.let { it.first to if (level == 0) it.second else natural(it.second) } } }
+                // lưu file và tạo ảnh xem trước cùng lúc
+                val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
                 withContext(Dispatchers.IO) { saveToGallery(ctx, a) }
-                val pv = withContext(Dispatchers.Default) { b.fit() to a.fit() }
+                val pv = pvJob.await()
                 thumb = pv.second; compare = pv
                 saved++
+                if (Build.VERSION.SDK_INT >= 30) previewView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
             } catch (e: Throwable) {
                 Toast.makeText(ctx, "Không xử lý được ảnh", Toast.LENGTH_SHORT).show()
             } finally {
@@ -304,6 +308,8 @@ fun CameraScreen() {
         Shockwave(shots)
         Sparkles(saved, 0.5f, 0.12f)
         Pill(mode, mode, Modifier.align(Alignment.Center))
+        ModeFlash(mode)
+        WorkGlow(working > 0)
         Pill("ĐÃ LƯU ✓", saved, Modifier.align(Alignment.TopCenter).padding(top = 110.dp))
         if (count > 0) Text("$count", Modifier.align(Alignment.Center), color = Color.White, fontSize = 96.sp)
 
@@ -476,9 +482,13 @@ fun GalleryView(onClose: () -> Unit) {
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(list) { i, u ->
-                    val bmp by produceState<Bitmap?>(null, u) { value = withContext(Dispatchers.IO) { loadSample(ctx, u, 300) } }
+                    val bmp by produceState<Bitmap?>(ThumbCache.c.get(u), u) { if (value == null) value = withContext(Dispatchers.IO) { loadSample(ctx, u, 300)?.also { ThumbCache.c.put(u, it) } } }
                     Box(Modifier.aspectRatio(1f).background(Panel).clickable { open = i }) {
-                        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        bmp?.let {
+                            val fa = remember { androidx.compose.animation.core.Animatable(0f) }
+                            LaunchedEffect(Unit) { fa.animateTo(1f, tween(350)) }
+                            Image(it.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer { alpha = fa.value; scaleX = 0.92f + 0.08f * fa.value; scaleY = 0.92f + 0.08f * fa.value }, contentScale = ContentScale.Crop)
+                        }
                     }
                 }
             }
@@ -496,5 +506,12 @@ fun GalleryView(onClose: () -> Unit) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x99000000))
                 .clickable { if (open >= 0) open = -1 else onClose() }, Alignment.Center) { Text("✕", color = Ice, fontSize = 16.sp) }
         }
+    }
+}
+
+/** Bộ nhớ đệm ảnh nhỏ cho thư viện: cuộn lại không phải giải mã lần nữa. */
+object ThumbCache {
+    val c = object : android.util.LruCache<Uri, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
+        override fun sizeOf(key: Uri, value: Bitmap): Int = value.byteCount
     }
 }

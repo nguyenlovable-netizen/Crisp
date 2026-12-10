@@ -1,1 +1,1 @@
-2.5: Hiệu ứng mới: màn mở đầu bokeh, sóng vàng khi chụp, sao lấp lánh khi lưu, tia quét AI, cực quang, khung lấy nét 4 góc.
+3.0: Nhanh hơn nhiều: ghép khung và AI chân dung chạy đa nhân, lưu ảnh song song, thư viện cuộn mượt. Thêm hiệu ứng quét sáng khi đổi chế độ, vệt sáng khi xử lý, ảnh thư viện hiện dần.

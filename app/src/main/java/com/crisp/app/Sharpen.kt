@@ -12,7 +12,12 @@ import kotlin.math.min
 
 /** level: 0 = ảnh gốc, 1 = sắc nét (ghép khung + làm nét). */
 fun processShot(files: List<File>, level: Int, ctx: Context, onProgress: (Int) -> Unit): Pair<Bitmap, Bitmap> {
-    val best = if (files.size == 1) files[0] else files.maxByOrNull { sharpScore(it) }!!
+    // chấm độ nét các khung song song trên mọi nhân CPU
+    val best = if (files.size == 1) files[0] else {
+        val sc = DoubleArray(files.size)
+        parallel(files.size) { s0, s1 -> for (i in s0 until s1) sc[i] = sharpScore(files[i]) }
+        files[sc.indices.maxByOrNull { sc[it] } ?: 0]
+    }
     if (level == 0) { val one = decodeSmall(best, 1); return one to one }
     val bmp = try { merge(best, files.filter { it != best }) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
     val before = decodeSmall(best, 2)
@@ -129,45 +134,82 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }
 
+private class Gray(val g: ByteArray, val w: Int, val h: Int)
+
+private fun grayOf(src: Bitmap, scale: Int): Gray {
+    val gw = max(1, src.width / scale); val gh = max(1, src.height / scale)
+    val sm = Bitmap.createScaledBitmap(src, gw, gh, true)
+    val p = IntArray(gw * gh); sm.getPixels(p, 0, gw, 0, 0, gw, gh)
+    if (sm !== src) sm.recycle()
+    return Gray(ByteArray(gw * gh) { ((p[it] shr 8) and 255).toByte() }, gw, gh)
+}
+
+/** Tìm độ lệch quanh (cx, cy) trong bán kính range, so mẫu thưa trên ảnh xám nhỏ (nhanh hơn cách cũ hàng chục lần). */
+private fun searchShift(a: Gray, b: Gray, cx: Int, cy: Int, range: Int): IntArray {
+    var best = Long.MAX_VALUE; var ox = cx; var oy = cy
+    val m = 8; val step = max(3, min(a.w, a.h) / 40)
+    for (j in -range..range) for (i in -range..range) {
+        val sx = cx + i; val sy = cy + j
+        var err = 0L
+        var y = m
+        while (y < a.h - m) {
+            val yb = (y + sy).coerceIn(0, b.h - 1) * b.w
+            var x = m
+            while (x < a.w - m) {
+                err += abs((a.g[y * a.w + x].toInt() and 255) - (b.g[yb + (x + sx).coerceIn(0, b.w - 1)].toInt() and 255))
+                x += step
+            }
+            y += step
+        }
+        if (err < best) { best = err; ox = sx; oy = sy }
+    }
+    return intArrayOf(ox, oy)
+}
+
 /** Ghép nhiều khung để khử nhiễu: căn lệch (tịnh tiến) rồi lấy trung bình, bỏ điểm khác biệt lớn (vật chuyển động). */
 fun merge(ref: File, others: List<File>): Bitmap {
     val base = decodeSmall(ref, 1)
     if (others.isEmpty()) return base
     val w = base.width; val h = base.height
-    val px = IntArray(w * h); base.getPixels(px, 0, w, 0, 0, w, h); base.recycle()
+    val px = IntArray(w * h); base.getPixels(px, 0, w, 0, 0, w, h)
+    val ref8 = grayOf(base, 8); val ref2 = grayOf(base, 2)
+    base.recycle()
     val cnt = ByteArray(w * h) { 1 }
-    val row = IntArray(w)
     for (f in others) {
         val b = decodeSmall(f, 1)
         if (b.width == w && b.height == h) {
-            var dx = 0; var dy = 0
-            // Tìm độ lệch: thô (bước 8px) rồi tinh (bước 1px)
-            for ((range, step) in listOf(8 to 8, 8 to 1)) {
-                val cx = dx; val cy = dy
-                var best = Long.MAX_VALUE
-                for (j in -range..range) for (i in -range..range) {
-                    val sx = cx + i * step; val sy = cy + j * step
-                    var err = 0L
-                    for (y in 80 until h - 80 step 61) for (x in 80 until w - 80 step 61)
-                        err += abs(((px[y * w + x] shr 8) and 255) - ((b.getPixel((x + sx).coerceIn(0, w - 1), (y + sy).coerceIn(0, h - 1)) shr 8) and 255))
-                    if (err < best) { best = err; dx = sx; dy = sy }
-                }
+            // 3 tầng: 1/8 (±64px) -> 1/2 -> điểm ảnh gốc (±2px)
+            val s8 = searchShift(ref8, grayOf(b, 8), 0, 0, 8)
+            val s2 = searchShift(ref2, grayOf(b, 2), s8[0] * 4, s8[1] * 4, 5)
+            var dx = s2[0] * 2; var dy = s2[1] * 2
+            val cx = dx; val cy = dy
+            var bestErr = Long.MAX_VALUE
+            for (j in -2..2) for (i in -2..2) {
+                val sx = cx + i; val sy = cy + j
+                var err = 0L
+                for (y in 80 until h - 80 step 61) for (x in 80 until w - 80 step 61)
+                    err += abs(((px[y * w + x] shr 8) and 255) - ((b.getPixel((x + sx).coerceIn(0, w - 1), (y + sy).coerceIn(0, h - 1)) shr 8) and 255))
+                if (err < bestErr) { bestErr = err; dx = sx; dy = sy }
             }
-            for (y in 0 until h) {
-                val sy = y + dy
-                if (sy !in 0 until h) continue
-                b.getPixels(row, 0, w, 0, sy, w, 1)
-                for (x in 0 until w) {
-                    val sx = x + dx
-                    if (sx !in 0 until w) continue
-                    val i = y * w + x; val a = px[i]; val q = row[sx]
-                    val ar = (a shr 16) and 255; val ag = (a shr 8) and 255; val ab = a and 255
-                    val r = (q shr 16) and 255; val g = (q shr 8) and 255; val bl = q and 255
-                    if (abs(ar - r) + abs(ag - g) + abs(ab - bl) > 36) continue
-                    val c = cnt[i].toInt(); val n = c + 1
-                    px[i] = (0xFF shl 24) or (((ar * c + r + n / 2) / n) shl 16) or
-                        (((ag * c + g + n / 2) / n) shl 8) or ((ab * c + bl + n / 2) / n)
-                    cnt[i] = n.toByte()
+            val fdx = dx; val fdy = dy
+            parallel(h) { y0, y1 ->
+                val row = IntArray(w)
+                for (y in y0 until y1) {
+                    val sy = y + fdy
+                    if (sy !in 0 until h) continue
+                    b.getPixels(row, 0, w, 0, sy, w, 1)
+                    for (x in 0 until w) {
+                        val sx = x + fdx
+                        if (sx !in 0 until w) continue
+                        val i = y * w + x; val a = px[i]; val q = row[sx]
+                        val ar = (a shr 16) and 255; val ag = (a shr 8) and 255; val ab = a and 255
+                        val r = (q shr 16) and 255; val g = (q shr 8) and 255; val bl = q and 255
+                        if (abs(ar - r) + abs(ag - g) + abs(ab - bl) > 36) continue
+                        val c = cnt[i].toInt(); val n = c + 1
+                        px[i] = (0xFF shl 24) or (((ar * c + r + n / 2) / n) shl 16) or
+                            (((ag * c + g + n / 2) / n) shl 8) or ((ab * c + bl + n / 2) / n)
+                        cnt[i] = n.toByte()
+                    }
                 }
             }
         }

@@ -44,9 +44,9 @@ fun SplashPro(name: String) {
     val t = rememberInfiniteTransition(label = "sp")
     val ph by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "ph")
     LaunchedEffect(Unit) {
-        p.animateTo(1f, tween(1300, easing = FastOutSlowInEasing))
-        kotlinx.coroutines.delay(350)
-        fade.animateTo(0f, tween(600))
+        p.animateTo(1f, tween(1000, easing = FastOutSlowInEasing))
+        kotlinx.coroutines.delay(150)
+        fade.animateTo(0f, tween(450))
         gone = true
     }
     if (!gone) Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(Bg), Alignment.Center) {
@@ -135,3 +135,37 @@ fun Aurora() {
         }
     }
 }
+
+/** Dải sáng vàng quét ngang màn hình khi đổi chế độ. */
+@Composable
+fun ModeFlash(key: Any) {
+    val p = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(key) {
+        if (first) { first = false; return@LaunchedEffect }
+        p.snapTo(0f)
+        p.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+    }
+    if (p.value < 1f) Canvas(Modifier.fillMaxSize()) {
+        val bw = size.width * 0.35f
+        val x = -bw + (size.width + bw * 2) * p.value
+        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Gold.copy(alpha = 0.22f * (1f - p.value)), Color.Transparent), x - bw, x + bw),
+            Offset(x - bw, 0f), Size(bw * 2, size.height))
+    }
+}
+
+@Composable
+private fun WorkGlowLine() {
+    val t = rememberInfiniteTransition(label = "wg")
+    val x by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
+    Canvas(Modifier.fillMaxSize()) {
+        val bw = size.width * 0.4f
+        val cx = -bw + (size.width + bw * 2) * x
+        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Gold, Color.Transparent), cx - bw, cx + bw),
+            Offset(cx - bw, 0f), Size(bw * 2, 3.dp.toPx()))
+    }
+}
+
+/** Vệt sáng vàng chạy dọc mép trên màn hình khi máy đang xử lý ảnh. */
+@Composable
+fun WorkGlow(active: Boolean) { if (active) WorkGlowLine() }
