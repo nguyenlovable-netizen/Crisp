@@ -1,1 +1,1 @@
-2.1: Thêm AI chân dung xóa phông.
+2.5: Hiệu ứng mới: màn mở đầu bokeh, sóng vàng khi chụp, sao lấp lánh khi lưu, tia quét AI, cực quang, khung lấy nét 4 góc.

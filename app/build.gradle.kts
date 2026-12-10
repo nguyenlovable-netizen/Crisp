@@ -5,7 +5,7 @@ android {
     defaultConfig {
         applicationId = "com.crisp.app"
         minSdk = 28; targetSdk = 34
-        versionCode = 10; versionName = "2.3"
+        versionCode = 12; versionName = "2.5"
     }
     signingConfigs {
         create("crisp") {

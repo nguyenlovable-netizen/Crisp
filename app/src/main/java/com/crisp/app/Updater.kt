@@ -17,7 +17,6 @@ import java.net.URL
  * - Khác package: cài app mới, rồi hỏi gỡ app cũ.
  */
 object Updater {
-    // TODO: thay nguyenlovable-netizen bằng tên tài khoản GitHub của bạn (repo phải Public)
     const val VERSION_URL = "https://github.com/nguyenlovable-netizen/crisp/releases/latest/download/version.json"
 
     data class Info(val code: Int, val name: String, val apk: String, val notes: String, val pkg: String)

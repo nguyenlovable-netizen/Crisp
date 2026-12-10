@@ -89,6 +89,7 @@ fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
     val enter = remember { Animatable(0.85f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 200f)) }
     Box(Modifier.fillMaxSize().background(Bg).clickable { onClose() }) {
+        Aurora()
         Canvas(Modifier.fillMaxSize()) {
             val tau = 6.2832f
             val breathe = 1f + 0.012f * kotlin.math.sin(ph * tau * 2) * (1f - reveal)
@@ -119,11 +120,26 @@ fun LiquidView(img: Bitmap, busy: Boolean, onClose: () -> Unit) {
                     drawCircle(Gold.copy(alpha = kotlin.math.sin(q * 3.1416f) * 0.8f), (1 + i % 3).dp.toPx(),
                         Offset(left + w * ((i * 0.618f) % 1f), top + h * (1f - q)))
                 }
+                // tia sáng quét lên xuống khi đang xử lý
+                if (busy) {
+                    val by = top + h * (0.5f + 0.5f * kotlin.math.sin(ph * tau * 3))
+                    val band = 40.dp.toPx()
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Gold.copy(alpha = 0.35f), Color.Transparent), by - band, by + band),
+                        Offset(left, by - band), Size(w, band * 2))
+                    drawLine(Color.White.copy(alpha = 0.7f), Offset(left, by), Offset(left + w, by), 1.5.dp.toPx())
+                }
                 // ảnh nét lan ra khi xong
                 if (reveal > 0f) {
                     val radius = reveal * kotlin.math.hypot(w, h) * 0.55f
                     clipPath(Path().apply { addOval(Rect(mid, radius)) }) { drawImage(sharp, dstOffset = at, dstSize = box) }
                     if (reveal < 1f) drawCircle(Gold.copy(alpha = 1f - reveal), radius, mid, style = Stroke(3.dp.toPx()))
+                }
+                // chùm tia nổ ra khi ảnh nét hiện lên
+                if (reveal > 0.02f && reveal < 0.98f) for (i in 0 until 40) {
+                    val ang = i * 2.39996f
+                    val d = reveal * w * (0.25f + (i % 7) * 0.09f)
+                    drawCircle(Color.White.copy(alpha = 1f - reveal), (2 + i % 3).dp.toPx(),
+                        Offset(mid.x + d * kotlin.math.cos(ang), mid.y + d * kotlin.math.sin(ang)))
                 }
             }
             // viền vàng chạy quanh khung
@@ -151,25 +167,47 @@ fun Spinner() {
     }
 }
 
-/** Vòng sáng "thở" quanh nút chụp. */
+/** Vòng sáng "thở" và vòng sáng xoay quanh nút chụp. */
 @Composable
 fun Halo(content: @Composable () -> Unit) {
     val t = rememberInfiniteTransition(label = "halo")
     val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1800)), label = "p")
+    val rot by t.animateFloat(0f, 360f, infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "rot")
     Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            drawCircle(Gold.copy(alpha = 0.5f * (1f - p)), size.minDimension / 2 * (1f + 0.3f * p), style = Stroke(2.dp.toPx()))
+            val r0 = size.minDimension / 2
+            drawCircle(Gold.copy(alpha = 0.5f * (1f - p)), r0 * (1f + 0.3f * p), style = Stroke(2.dp.toPx()))
+            val p2 = (p + 0.5f) % 1f
+            drawCircle(Gold.copy(alpha = 0.3f * (1f - p2)), r0 * (1f + 0.3f * p2), style = Stroke(1.dp.toPx()))
+            rotate(rot) {
+                drawCircle(Brush.sweepGradient(listOf(Color.Transparent, Gold, Color.Transparent, Color.Transparent), center),
+                    r0 * 1.12f, style = Stroke(2.dp.toPx()))
+            }
         }
         content()
     }
 }
 
-/** Vòng lấy nét co vào chỗ chạm. */
+/** Khung lấy nét 4 góc co vào chỗ chạm, kèm sóng mờ. */
 @Composable
 fun FocusRing(at: Offset) {
-    val r = remember(at) { Animatable(60f) }
-    LaunchedEffect(at) { r.animateTo(32f, spring(dampingRatio = 0.4f)) }
-    Canvas(Modifier.fillMaxSize()) { drawCircle(Gold, r.value.dp.toPx(), at, style = Stroke(2.dp.toPx())) }
+    val r = remember(at) { Animatable(70f) }
+    val a = remember(at) { Animatable(0f) }
+    LaunchedEffect(at) { r.animateTo(34f, spring(dampingRatio = 0.45f, stiffness = 300f)) }
+    LaunchedEffect(at) { a.animateTo(1f, tween(120)) }
+    Canvas(Modifier.fillMaxSize()) {
+        val h = r.value.dp.toPx(); val len = h * 0.38f; val sw = 2.dp.toPx()
+        val al = a.value.coerceIn(0f, 1f)
+        fun corner(sx: Float, sy: Float) {
+            val cx = at.x + sx * h; val cy = at.y + sy * h
+            drawLine(Gold.copy(alpha = al), Offset(cx, cy), Offset(cx - sx * len, cy), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(Gold.copy(alpha = al), Offset(cx, cy), Offset(cx, cy - sy * len), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        corner(1f, 1f); corner(-1f, 1f); corner(1f, -1f); corner(-1f, -1f)
+        drawCircle(Gold.copy(alpha = 0.9f * al), 3.dp.toPx(), at)
+        val fade = (1f - (r.value - 34f) / 36f).coerceIn(0f, 1f)
+        drawCircle(Gold.copy(alpha = 0.25f * fade), h * 1.3f, at, style = Stroke(1.dp.toPx()))
+    }
 }
 
 /** Tên app có vệt sáng chạy qua. */

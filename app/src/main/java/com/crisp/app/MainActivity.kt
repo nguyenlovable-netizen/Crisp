@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(28.dp))
                     Button(onClick = { ask.launch(perms) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Bg)) { Text("Cho phép camera") }
                 }
-                Splash(stringResource(R.string.app_name).uppercase())
+                SplashPro(stringResource(R.string.app_name).uppercase())
             }
         }
     }
@@ -165,10 +165,11 @@ fun CameraScreen() {
     var fly by remember { mutableStateOf<Bitmap?>(null) }
     var saved by remember { mutableStateOf(0) }
     var timer by remember { mutableStateOf(0) }
+    var shots by remember { mutableStateOf(0) }
     var count by remember { mutableStateOf(0) }
     fun shoot() {
         if (busy) return
-        busy = true; blink = true
+        busy = true; blink = true; shots++
         scope.launch { delay(130); blink = false }
         val level = when (mode) { "GỐC" -> 0; "SẮC NÉT" -> 1; else -> 2 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -300,6 +301,8 @@ fun CameraScreen() {
 
         Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = blinkA)))
         fly?.let { FlyToThumb(it) { fly = null } }
+        Shockwave(shots)
+        Sparkles(saved, 0.5f, 0.12f)
         Pill(mode, mode, Modifier.align(Alignment.Center))
         Pill("ĐÃ LƯU ✓", saved, Modifier.align(Alignment.TopCenter).padding(top = 110.dp))
         if (count > 0) Text("$count", Modifier.align(Alignment.Center), color = Color.White, fontSize = 96.sp)

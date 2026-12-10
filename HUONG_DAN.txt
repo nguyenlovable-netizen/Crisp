@@ -1,0 +1,7 @@
+CAP NHAT APK CHO MOI NGUOI
+1. Repo GitHub phai de PUBLIC (Settings > General > Danger Zone > Change visibility).
+2. Secret KEYSTORE_B64 phai co (Settings > Secrets and variables > Actions).
+3. Gui moi nguoi link: https://github.com/nguyenlovable-netizen/crisp/releases/latest/download/Crisp.apk
+4. Moi lan ra ban moi: tang versionCode (+1) va versionName trong app/build.gradle.kts, sua CHANGELOG.txt, chay capnhat.sh. Doi ~8 phut.
+5. Nguoi dung mo app se thay dau cham canh ten app + hop thoai "Co ban moi" > bam Cap nhat.
+Luu y: giu nguyen file crisp.jks (khong bao gio commit len GitHub). Doi keystore la phai go app cu.
