@@ -143,13 +143,23 @@ class MainActivity : ComponentActivity() {
 
 fun Bitmap.fit(maxW: Int = 1080): Bitmap = if (width <= maxW) this else Bitmap.createScaledBitmap(this, maxW, height * maxW / width, true)
 
+/** Chụp ưu tiên chất lượng (không dùng bộ đệm ZSL ít khử nhiễu) và bật khử nhiễu chất lượng cao của chính camera. */
+@androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
+fun newCapture(): ImageCapture {
+    val b = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(95)
+    androidx.camera.camera2.interop.Camera2Interop.Extender(b).setCaptureRequestOption(
+        android.hardware.camera2.CaptureRequest.NOISE_REDUCTION_MODE,
+        android.hardware.camera2.CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+    return b.build()
+}
+
 @Composable
 fun CameraScreen() {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("crisp", 0) }
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG).setJpegQuality(95).build() }
+    val capture = remember { newCapture() }
     val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     var cam by remember { mutableStateOf<Camera?>(null) }
     var front by remember { mutableStateOf(false) }

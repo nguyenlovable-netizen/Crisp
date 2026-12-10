@@ -1,3 +1,8 @@
+## 6.3 #28
+- ★ Ảnh: Khử nhiễu viết lại hoàn toàn để trị hạt màu xanh đỏ li ti như nhiễu sóng: đo mức nhiễu thật của từng ảnh, lọc màu và độ sáng ở nhiều tỉ lệ nên xoá cả hạt to lẫn hạt nhỏ, vẫn giữ viền và chi tiết.
+- ★ Chụp: Bật khử nhiễu chất lượng cao của chính camera và chụp ưu tiên chất lượng thay cho bộ đệm ZSL (ít khử nhiễu hơn). Bấm chụp có thể trễ hơn một chút.
+- Ảnh: Cảnh tối được khử nhiễu hai lần, trước và sau khi kéo sáng, vì kéo sáng làm hạt nổi lên.
+- Hiệu năng: Lọc nhiễu chạy ở độ phân giải thấp rồi phóng lại, bớt khối lượng tính trên ảnh lớn.
 ## 6.2 #27
 - ★ Giao diện: Bỏ hẳn viền sáng nhiều màu chạy quanh màn hình và quanh ảnh khi đang tinh chỉnh; chỉ còn nhãn tiến độ gọn gàng.
 - ★ Giao diện: Màn mở đầu mới: ống kính kính lỏng hiện ra, khẩu độ 7 lá mở dần, ánh sáng quét qua kính rồi vòng khẩu độ nở ra để lộ khung ngắm.

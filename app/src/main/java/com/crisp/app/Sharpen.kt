@@ -30,12 +30,16 @@ fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = fa
     val before = decodeSmall(best, 2)
     // Tối thì tự kéo sáng, kể cả khi không bật chế độ Đêm
     val dark = meanLuma(bmp)
-    val lit = when {
+    val boosted = when {
         night -> nightBoost(bmp, 1f)
         dark < 72f -> nightBoost(bmp, ((72f - dark) / 48f).coerceIn(0.25f, 1f))
         else -> bmp
     }
-    if (lit !== bmp) bmp.recycle()
+    // Kéo sáng làm hạt nổi lên: khử nhiễu thêm một lần trên ảnh đã sáng
+    val lit = if (boosted !== bmp) {
+        bmp.recycle()
+        try { denoise(boosted).also { boosted.recycle() } } catch (e: OutOfMemoryError) { boosted }
+    } else bmp
     onProgress(55)
     val sharp = enhance(lit, if (night || dark < 72f) strength * 0.9f else strength)
     onProgress(90)
