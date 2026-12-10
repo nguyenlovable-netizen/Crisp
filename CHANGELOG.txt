@@ -1,0 +1,1 @@
+2.1: Thêm AI chân dung xóa phông.
