@@ -283,7 +283,7 @@ fun CameraScreen() {
         val level = when (mode) { "GỐC" -> 0; "CHÂN DUNG" -> 2; else -> 1 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val nightSw = night && !nightExt
-        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 6; else -> 3 }
+        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 4; else -> 1 }
         val lk = LOOKS[look]; val lkK = lookK
         scope.launch {
             val stamp = System.currentTimeMillis()
@@ -445,7 +445,7 @@ fun CameraScreen() {
                 Spacer(Modifier.height(12.dp))
             }
             if (night) {
-                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 6 khung, giữ yên ~2 giây", color = Gold, fontSize = 12.sp,
+                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 4 khung, giữ yên ~1 giây", color = Gold, fontSize = 12.sp,
                     modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 5.dp))
                 Spacer(Modifier.height(10.dp))
             }

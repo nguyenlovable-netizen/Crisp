@@ -50,11 +50,11 @@ fun nightBoost(src: Bitmap, power: Float): Bitmap {
     else repeat(30) { val m = (lo + hi) / 2; if (f(med, m) < target) lo = m else hi = m }
     val a = hi
     val lut = FloatArray(256) { v -> 255f * f(v / 255f, a) }
-    val thr = 5 + (8 * power).toInt()
+    val thr = 4 + (5 * power).toInt()
     parallel(h) { r0, r1 ->
         for (j in r0 * w until r1 * w) {
             val y0 = y[j].toInt() and 255; val yl = yb[j].toInt() and 255
-            val yd = if (abs(yl - y0) < thr) (y0 * 2 + yl * 3) / 5 else y0
+            val yd = if (abs(yl - y0) < thr) (y0 * 3 + yl) / 4 else y0
             val yo = lut[yd]
             val s = ((yo + 4f) / (yd + 4f)).coerceIn(1f, 2.2f).pow(0.6f)
             val u = ((cbs[j].toInt() and 255) - 128) * s; val v = ((crs[j].toInt() and 255) - 128) * s

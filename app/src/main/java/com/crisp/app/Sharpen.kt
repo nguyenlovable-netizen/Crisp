@@ -13,13 +13,16 @@ import kotlin.math.min
 /** level: 0 = ảnh gốc, 1 = sắc nét (ghép khung + làm nét). */
 fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = false, onProgress: (Int) -> Unit): Pair<Bitmap, Bitmap> {
     // chấm độ nét các khung song song trên mọi nhân CPU
+    var use = files
     val best = if (files.size == 1) files[0] else {
         val sc = DoubleArray(files.size)
         parallel(files.size) { s0, s1 -> for (i in s0 until s1) sc[i] = sharpScore(files[i]) }
+        val mx = sc.maxOrNull() ?: 0.0
+        use = files.filterIndexed { i, _ -> sc[i] >= mx * 0.6 }   // khung mờ/rung bị loại, không đem ghép
         files[sc.indices.maxByOrNull { sc[it] } ?: 0]
     }
     if (level == 0) { val one = decodeSmall(best, 1); return one to one }
-    val bmp = try { merge(best, files.filter { it != best }, if (night) 66 else 36) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
+    val bmp = try { merge(best, use.filter { it != best }, if (night) 40 else 24) } catch (e: OutOfMemoryError) { decodeSmall(best, 1) }
     val before = decodeSmall(best, 2)
     // Tối thì tự kéo sáng, kể cả khi không bật chế độ Đêm
     val dark = meanLuma(bmp)
@@ -29,13 +32,13 @@ fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = fa
         else -> bmp
     }
     if (lit !== bmp) bmp.recycle()
-    val sharp = enhance(lit, if (night || dark < 72f) STRENGTH * 0.8f else STRENGTH)
+    val sharp = enhance(lit, if (night || dark < 72f) STRENGTH * 0.9f else STRENGTH)
     lit.recycle()
     return before to if (level == 2) portrait(sharp) else sharp
 }
 
 /** Độ mạnh làm nét: 0.6 nhẹ, 1.0 vừa, 1.4 gắt. Đổi ở đây. */
-const val STRENGTH = 1.05f
+const val STRENGTH = 1.4f
 
 fun decodeSmall(f: File, sample: Int): Bitmap {
     var b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
@@ -129,14 +132,14 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
     var acc = 0; var noise = 0
     for (v in 0 until 64) { acc += dh[v]; if (acc >= dc / 2) { noise = v; break } }
     val core = (noise * 1.8f).coerceIn(3f, 12f)
-    val a0 = 0.45f * strength; val a1 = 1.0f * strength; val a2 = 0.55f * strength
+    val a0 = 0.6f * strength; val a1 = 1.0f * strength; val a2 = 0.7f * strength
     parallel(h) { y0, y1 ->
         for (i in y0 * w until y1 * w) {
             val p = px[i]; val yy = y[i].toInt() and 255
             var det = a0 * (yy - (b0[i].toInt() and 255)) + a1 * (yy - (b1[i].toInt() and 255)) + a2 * (yy - (b2[i].toInt() and 255))
             val m = abs(det)
             if (m < core) det *= m / core
-            det /= 1f + abs(det) / 70f
+            det /= 1f + abs(det) / 90f
             val dy = lut[yy] - yy + det
             val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
             val sat = (max(r, max(g, b)) - min(r, min(g, b))) / 255f
@@ -199,14 +202,15 @@ fun merge(ref: File, others: List<File>, tol: Int = 36): Bitmap {
             val s2 = searchShift(ref2, grayOf(b, 2), s8[0] * 4, s8[1] * 4, 5)
             var dx = s2[0] * 2; var dy = s2[1] * 2
             val cx = dx; val cy = dy
-            var bestErr = Long.MAX_VALUE
+            var bestErr = Long.MAX_VALUE; var bestN = 1
             for (j in -2..2) for (i in -2..2) {
                 val sx = cx + i; val sy = cy + j
-                var err = 0L
-                for (y in 80 until h - 80 step 61) for (x in 80 until w - 80 step 61)
-                    err += abs(((px[y * w + x] shr 8) and 255) - ((b.getPixel((x + sx).coerceIn(0, w - 1), (y + sy).coerceIn(0, h - 1)) shr 8) and 255))
-                if (err < bestErr) { bestErr = err; dx = sx; dy = sy }
+                var err = 0L; var nn = 0
+                for (y in 80 until h - 80 step 61) for (x in 80 until w - 80 step 61) { nn++
+                    err += abs(((px[y * w + x] shr 8) and 255) - ((b.getPixel((x + sx).coerceIn(0, w - 1), (y + sy).coerceIn(0, h - 1)) shr 8) and 255)) }
+                if (err < bestErr) { bestErr = err; bestN = nn; dx = sx; dy = sy }
             }
+            if (bestErr / max(bestN, 1) > tol / 2) { b.recycle(); continue }   // căn lệch/vật chuyển động: bỏ khung, không làm mờ ảnh
             val fdx = dx; val fdy = dy
             parallel(h) { y0, y1 ->
                 val row = IntArray(w)

@@ -1,3 +1,9 @@
+
+## 5.2 #17
+- Ảnh: Làm nét mạnh và rõ hơn: chi tiết mịn, viền và độ tương phản cục bộ đều tăng, vẫn chặn hạt nhiễu và viền sáng thừa.
+- Ảnh: Hết ảnh mờ ảo khi ghép: khung rung/mờ bị loại, khung căn lệch hoặc có vật chuyển động không đem ghép nữa, dung sai ghép chặt hơn.
+- Tốc độ: Chụp thường lấy 1 khung (xử lý gần như tức thì), chụp đêm 4 khung thay vì 6 nên giữ máy ~1 giây.
+- Đêm: Giảm làm mịn vùng phẳng để giữ chi tiết khi kéo sáng.
 ## 5.1 #16
 - Chụp: Dùng 2 ngón để zoom mượt, có hiện mức zoom.
 - Chụp: Chạm để lấy nét, rồi kéo lên/xuống để chỉnh sáng tối (như iPhone).
