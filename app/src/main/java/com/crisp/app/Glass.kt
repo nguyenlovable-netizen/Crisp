@@ -61,14 +61,26 @@ object Backdrop {
     val matrix = AMatrix()
     var look: FloatArray? = null
     var light by mutableStateOf(0f)
+    /** Tăng mỗi khi có khung mới; mọi miếng kính trong cùng một khung dùng chung 1 shader. */
+    var seq = 0
+    private var shaderSeq = -1
+    private var shaderCache: BitmapShader? = null
+    fun shader(bg: Bitmap): BitmapShader {
+        val s = shaderCache
+        if (s != null && shaderSeq == seq) return s
+        return BitmapShader(bg, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also {
+            it.setLocalMatrix(matrix); shaderCache = it; shaderSeq = seq
+        }
+    }
 }
 
-/** Lấy khung ngắm theo từng nhịp màn hình, không làm mờ, không xử lý bằng CPU. */
+/** Lấy khung ngắm khoảng 30 khung/giây, không làm mờ, không xử lý bằng CPU (đủ mượt cho nền kính, nhẹ máy và pin hơn). */
 suspend fun feedBackdrop(pv: PreviewView, look: () -> FloatArray?, active: () -> Boolean) {
     val buf = arrayOfNulls<Bitmap>(3)
     var n = 0
     try {
         while (true) {
+            withFrameNanos { }
             withFrameNanos { }
             val tv = (0 until pv.childCount).map { pv.getChildAt(it) }.filterIsInstance<TextureView>().firstOrNull()
             if (!active() || tv == null || !tv.isAvailable || tv.width == 0) { delay(100); continue }
@@ -83,56 +95,103 @@ suspend fun feedBackdrop(pv: PreviewView, look: () -> FloatArray?, active: () ->
                 postTranslate(tv.left.toFloat(), tv.top.toFloat())
             }
             Backdrop.look = look()
+            Backdrop.seq++
             Backdrop.frame = b.asImageBitmap()
         }
     } finally { Backdrop.frame = null }
 }
 
-/** Lưới thấu kính bo tròn: mép bẻ hình mạnh, giữa gần như phẳng. k = độ lệch riêng cho từng màu. */
-private fun lens(cv: ACanvas, w: Float, h: Float, r: Float, band: Float, amp: Float, zoom: Float, at: Offset, paint: APaint) {
-    val m = 36; val rings = 7
-    val v = FloatArray((m * rings + 1) * 2); val t = FloatArray(v.size)
-    fun put(i: Int, x: Float, y: Float, dx: Float, dy: Float) {
-        v[i * 2] = x; v[i * 2 + 1] = y
-        t[i * 2] = at.x + w / 2 + (x - w / 2) / zoom + dx; t[i * 2 + 1] = at.y + h / 2 + (y - h / 2) / zoom + dy
-    }
-    for (j in 0 until rings) {
-        val f = j / (rings - 1f); val inset = band * f
-        val bend = amp * (1f - f) * (1f - f) * (1f - f)
-        for (i in 0 until m) {
-            val q = i / 9; val a = (q * 90 + (i % 9) * 11.25f) * (Math.PI.toFloat() / 180f)
-            val nx = cos(a); val ny = sin(a)
-            val cx = if (q == 0 || q == 3) w - r else r
-            val cy = if (q < 2) h - r else r
-            put(j * m + i, cx + nx * (r - inset), cy + ny * (r - inset), nx * bend, ny * bend)
-        }
-    }
-    val mid = m * rings
-    put(mid, w / 2, h / 2, 0f, 0f)
-    val idx = ShortArray(m * (rings - 1) * 6 + m * 3); var n = 0
+private const val LM = 36
+private const val LR = 7
+
+/** Chỉ số tam giác của lưới thấu kính: cố định, tạo một lần. */
+private val LIDX: ShortArray by lazy {
+    val idx = ShortArray(LM * (LR - 1) * 6 + LM * 3); var n = 0
     fun tri(a: Int, b: Int, c: Int) { idx[n++] = a.toShort(); idx[n++] = b.toShort(); idx[n++] = c.toShort() }
-    for (i in 0 until m) {
-        val k = (i + 1) % m
-        for (j in 0 until rings - 1) {
-            val a = j * m + i; val b = j * m + k
-            tri(a, b, a + m); tri(b, b + m, a + m)
+    val mid = LM * LR
+    for (i in 0 until LM) {
+        val k = (i + 1) % LM
+        for (j in 0 until LR - 1) {
+            val a = j * LM + i; val b = j * LM + k
+            tri(a, b, a + LM); tri(b, b + LM, a + LM)
         }
-        tri((rings - 1) * m + i, (rings - 1) * m + k, mid)
+        tri((LR - 1) * LM + i, (LR - 1) * LM + k, mid)
     }
-    cv.drawVertices(ACanvas.VertexMode.TRIANGLES, v.size, v, 0, t, 0, null, 0, idx, 0, n, paint)
+    idx
+}
+private val ADD = PorterDuffXfermode(PorterDuff.Mode.ADD)
+
+/**
+ * Lưới thấu kính bo tròn: mép bẻ hình mạnh, giữa gần như phẳng. Hình học tính một lần theo kích thước,
+ * mỗi khung chỉ cập nhật toạ độ ảnh nền (không cấp phát mảng mới).
+ */
+private class Mesh {
+    private val n = LM * LR + 1
+    val v = FloatArray(n * 2)
+    private val bu = FloatArray(n * 2)
+    val t = Array(3) { FloatArray(n * 2) }
+    private var w = -1f; private var h = -1f; private var r = -1f; private var band = -1f
+
+    fun build(w: Float, h: Float, r: Float, band: Float) {
+        if (w == this.w && h == this.h && r == this.r && band == this.band) return
+        this.w = w; this.h = h; this.r = r; this.band = band
+        for (j in 0 until LR) {
+            val f = j / (LR - 1f); val inset = band * f
+            val bend = (1f - f) * (1f - f) * (1f - f)
+            for (i in 0 until LM) {
+                val q = i / 9; val a = (q * 90 + (i % 9) * 11.25f) * (Math.PI.toFloat() / 180f)
+                val nx = cos(a); val ny = sin(a)
+                val cx = if (q == 0 || q == 3) w - r else r
+                val cy = if (q < 2) h - r else r
+                val k = (j * LM + i) * 2
+                v[k] = cx + nx * (r - inset); v[k + 1] = cy + ny * (r - inset)
+                bu[k] = nx * bend; bu[k + 1] = ny * bend
+            }
+        }
+        val m = (n - 1) * 2
+        v[m] = w / 2; v[m + 1] = h / 2; bu[m] = 0f; bu[m + 1] = 0f
+    }
+
+    /** Toạ độ lấy mẫu cho một kênh màu; amp càng lớn thì mép bẻ càng mạnh. */
+    fun aim(c: Int, zoom: Float, at: Offset, amp: Float) {
+        val o = t[c]; val hw = w / 2; val hh = h / 2
+        var k = 0
+        while (k < o.size) {
+            o[k] = at.x + hw + (v[k] - hw) / zoom + bu[k] * amp
+            o[k + 1] = at.y + hh + (v[k + 1] - hh) / zoom + bu[k + 1] * amp
+            k += 2
+        }
+    }
 }
 
+private var lookKey: FloatArray? = null
+private var lookInit = false
+private val chF = arrayOfNulls<ColorMatrixColorFilter>(3)
+
+/** Bộ lọc tách từng kênh R/G/B (tán sắc), cộng độ rực màu nhẹ cho kính. Chỉ dựng lại khi bộ lọc màu đổi. */
 private fun channel(c: Int): ColorMatrixColorFilter {
-    val cm = Backdrop.look?.let { android.graphics.ColorMatrix(it) } ?: android.graphics.ColorMatrix()
-    cm.postConcat(android.graphics.ColorMatrix(FloatArray(20).also { it[c * 6] = 1f; it[18] = 1f }))
-    return ColorMatrixColorFilter(cm)
+    val look = Backdrop.look
+    val key = lookKey
+    val same = lookInit && (if (look == null) key == null else key != null && key.contentEquals(look))
+    if (!same) {
+        lookKey = look?.copyOf(); lookInit = true
+        for (k in 0..2) {
+            val cm = look?.let { android.graphics.ColorMatrix(it) } ?: android.graphics.ColorMatrix()
+            cm.postConcat(android.graphics.ColorMatrix().apply { setSaturation(1.3f) })
+            cm.postConcat(android.graphics.ColorMatrix(FloatArray(20).also { it[k * 6] = 1f; it[18] = 1f }))
+            chF[k] = ColorMatrixColorFilter(cm)
+        }
+    }
+    return chF[c]!!
 }
 
-/** Liquid glass: khúc xạ, tán sắc ở mép, viền sáng theo độ nghiêng máy, phồng và loé sáng khi chạm. */
+/** Liquid glass: khúc xạ, tán sắc ở mép, độ rực màu, ánh bắt sáng theo độ nghiêng máy, phồng và loé sáng khi chạm. */
 fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color.Transparent, zoom: Float = 1.04f): Modifier = composed {
     var pos by remember { mutableStateOf(Offset.Zero) }
     var down by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(Offset.Zero) }
+    val mesh = remember { Mesh() }
+    val paints = remember { Array(3) { APaint(APaint.FILTER_BITMAP_FLAG) } }
     val p by animateFloatAsState(if (down) 1f else 0f, spring(dampingRatio = 0.38f, stiffness = 380f), label = "glass")
     graphicsLayer {
         val g = 1f + p * 8.dp.toPx() / maxOf(size.maxDimension, 1f)
@@ -152,43 +211,50 @@ fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color.Transparent, zoom: F
         val w = size.width; val h = size.height
         val rad = minOf(corner.toPx(), size.minDimension / 2)
         val cr = CornerRadius(rad)
-        // bóng đổ mềm
-        for (i in 1..4) {
-            val o = i * 1.5.dp.toPx()
-            drawRoundRect(Color(0x0C000000), Offset(-o, -o + 3.dp.toPx()), Size(w + o * 2, h + o * 2), CornerRadius(rad + o))
+        // bóng đổ mềm: 3 lớp là đủ mượt
+        for (i in 1..3) {
+            val o = i * 2.dp.toPx()
+            drawRoundRect(Color(0x0D000000), Offset(-o, -o + 3.dp.toPx()), Size(w + o * 2, h + o * 2), CornerRadius(rad + o))
         }
+        val ang = (225f + Backdrop.light) * (Math.PI.toFloat() / 180f)
+        val dir = Offset(cos(ang), sin(ang)) * (size.minDimension * 0.75f)
+        val rim = Brush.linearGradient(0f to Color(0xF2FFFFFF), .32f to Color(0x28FFFFFF), .68f to Color(0x18FFFFFF), 1f to Color(0xB0FFFFFF),
+            start = center + dir, end = center - dir)
         val shape = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, cr)) }
         val bg = Backdrop.frame
         clipPath(shape) {
             if (bg != null && Build.VERSION.SDK_INT >= 29) {
-                val shader = BitmapShader(bg.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                shader.setLocalMatrix(Backdrop.matrix)
+                val shader = Backdrop.shader(bg.asAndroidBitmap())
                 val band = minOf(rad, 22.dp.toPx())
                 val amp = band * (1.3f + 0.5f * p)
+                mesh.build(w, h, rad, band)
                 drawIntoCanvas {
+                    val cv = it.nativeCanvas
                     for (c in 0..2) {
-                        val paint = APaint(APaint.FILTER_BITMAP_FLAG)
+                        val paint = paints[c]
                         paint.shader = shader
                         paint.colorFilter = channel(c)
-                        if (c > 0) paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-                        lens(it.nativeCanvas, w, h, rad, band, amp * (1.18f - 0.18f * c), zoom, pos, paint)
+                        paint.xfermode = if (c > 0) ADD else null
+                        mesh.aim(c, zoom, pos, amp * (1.18f - 0.18f * c))
+                        cv.drawVertices(ACanvas.VertexMode.TRIANGLES, mesh.v.size, mesh.v, 0, mesh.t[c], 0, null, 0, LIDX, 0, LIDX.size, paint)
                     }
                 }
             } else if (bg != null) {
                 drawIntoCanvas { it.nativeCanvas.drawBitmap(bg.asAndroidBitmap(), AMatrix(Backdrop.matrix).apply { postTranslate(-pos.x, -pos.y) }, APaint(APaint.FILTER_BITMAP_FLAG)) }
             } else drawRect(Color(0x8C26262C))
             drawRect(tint)
-            drawRect(Brush.verticalGradient(0f to Color(0x14FFFFFF), .5f to Color(0x00FFFFFF), 1f to Color(0x08FFFFFF)))
+            // ánh sáng phủ nhẹ phía trên, tối dần xuống dưới
+            drawRect(Brush.verticalGradient(0f to Color(0x1CFFFFFF), .5f to Color(0x00FFFFFF), 1f to Color(0x0AFFFFFF)))
+            // đốm bắt sáng chạy theo độ nghiêng máy
+            val glint = center + dir * 0.9f
+            drawRect(Brush.radialGradient(listOf(Color(0x3DFFFFFF), Color.Transparent), glint, maxOf(size.minDimension * 0.9f, 24.dp.toPx())))
             if (p > 0.01f) drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = (0.38f * p).coerceIn(0f, 1f)), Color.Transparent),
                 finger, maxOf(h, 60.dp.toPx())), blendMode = BlendMode.Plus)
-            drawRoundRect(Color(0x0AFFFFFF), cornerRadius = cr, style = Stroke(5.dp.toPx()))
+            // viền sáng bên trong, mềm, đổi theo hướng sáng
+            drawRoundRect(rim, cornerRadius = cr, alpha = 0.22f, style = Stroke(6.dp.toPx()))
         }
-        val a = (225f + Backdrop.light) * (Math.PI.toFloat() / 180f)
-        val dir = Offset(cos(a), sin(a)) * (size.minDimension * 0.75f)
         val s = 1.3.dp.toPx()
-        drawRoundRect(Brush.linearGradient(0f to Color(0xF2FFFFFF), .32f to Color(0x28FFFFFF), .68f to Color(0x18FFFFFF), 1f to Color(0xB0FFFFFF),
-            start = center + dir, end = center - dir),
-            Offset(s / 2, s / 2), Size(w - s, h - s), CornerRadius((rad - s / 2).coerceAtLeast(0f)), style = Stroke(s))
+        drawRoundRect(rim, Offset(s / 2, s / 2), Size(w - s, h - s), CornerRadius((rad - s / 2).coerceAtLeast(0f)), style = Stroke(s))
     }
 }
 

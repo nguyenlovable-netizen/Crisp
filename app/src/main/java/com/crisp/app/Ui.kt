@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.cos
 import kotlinx.coroutines.delay
 import android.graphics.SweepGradient
@@ -67,26 +68,34 @@ fun ModeCarousel(items: List<String>, selected: Int, modifier: Modifier, onSelec
     }
 }
 
-/** Viền sáng nhiều màu chạy quanh khi đang tinh chỉnh ảnh, kèm hạt sáng lấp lánh. */
+/** Viền sáng nhiều màu chạy quanh khi đang tinh chỉnh ảnh. Nếu có [bounds] thì chỉ vẽ BÊN TRONG khung đó (không tràn ra ngoài ảnh). */
 @Composable
-fun AiGlow(modifier: Modifier, sparkles: Boolean = false) {
+fun AiGlow(modifier: Modifier, sparkles: Boolean = false, bounds: androidx.compose.ui.geometry.Rect? = null, radius: Float = 28f) {
     val t = rememberInfiniteTransition(label = "ai")
     val a by t.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "a")
     val colors = remember { longArrayOf(0xFF5AC8FA, 0xFFAF52DE, 0xFFFF2D80, 0xFFFF9F0A, 0xFF5AC8FA).map { it.toInt() }.toIntArray() }
     Canvas(modifier) {
-        val shader = SweepGradient(center.x, center.y, colors, null)
-        shader.setLocalMatrix(android.graphics.Matrix().apply { setRotate(a, center.x, center.y) })
+        val r = bounds ?: androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
+        val c = r.center
+        val shader = SweepGradient(c.x, c.y, colors, null)
+        shader.setLocalMatrix(android.graphics.Matrix().apply { setRotate(a, c.x, c.y) })
         val brush = ShaderBrush(shader)
-        val breathe = 1f + 0.25f * sin(a * 0.0524f)
-        listOf(30f to 0.10f, 18f to 0.18f, 9f to 0.35f, 3f to 0.95f).forEach { (w, al) ->
-            drawRoundRect(brush, cornerRadius = CornerRadius(28.dp.toPx()), alpha = al, style = Stroke(w.dp.toPx() * breathe))
-        }
-        if (sparkles) for (i in 0 until 28) {
-            val phase = (a / 360f + i * 0.137f) % 1f
-            val x = size.width * ((i * 0.618f) % 1f)
-            val y = size.height * (((i * 0.383f) % 1f) - phase * 0.12f)
-            val k = sin(phase * 3.14159f)
-            drawCircle(Color.White.copy(alpha = k.coerceIn(0f, 1f) * 0.8f), 2.2.dp.toPx() * k, Offset(x, y))
+        val breathe = 1f + 0.12f * sin(a * 0.0524f)
+        val cr = CornerRadius(radius.dp.toPx())
+        val clip = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(r, cr)) }
+        // Cắt theo khung ảnh: viền chỉ nằm trong ảnh, nửa ngoài của nét vẽ bị bỏ
+        clipPath(clip) {
+            // Viền dịu: lớp tỏa mỏng + lõi mảnh, bớt chói
+            listOf(14f to 0.10f, 6f to 0.22f, 2.5f to 0.7f).forEach { (w, al) ->
+                drawRoundRect(brush, r.topLeft, r.size, cr, alpha = al, style = Stroke(w.dp.toPx() * 2f * breathe))
+            }
+            if (sparkles) for (i in 0 until 16) {
+                val phase = (a / 360f + i * 0.137f) % 1f
+                val x = r.left + r.width * ((i * 0.618f) % 1f)
+                val y = r.top + r.height * (((i * 0.383f) % 1f) - phase * 0.12f)
+                val k = sin(phase * 3.14159f)
+                drawCircle(Color.White.copy(alpha = k.coerceIn(0f, 1f) * 0.5f), 1.8.dp.toPx() * k, Offset(x, y))
+            }
         }
     }
 }

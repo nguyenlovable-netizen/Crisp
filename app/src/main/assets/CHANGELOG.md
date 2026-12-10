@@ -1,3 +1,10 @@
+## 6.0 #25
+- ★ Giao diện: Trung tâm cập nhật mới: xem bản đang dùng và bản mới, bấm vào để xem đầy đủ tên, phiên bản, ngày phát hành, dung lượng, thay đổi chính và thông tin kiểm tra an toàn.
+- ★ Giao diện: Liquid Glass đẹp hơn: màu qua kính rực hơn, đốm bắt sáng chạy theo độ nghiêng máy, viền sáng bên trong mềm hơn.
+- Hiệu năng: Kính dùng lại lưới khúc xạ và bút vẽ, các miếng kính chung một shader mỗi khung, bớt cấp phát bộ nhớ nên ít giật hơn.
+- Hiệu suất: Nền kính cập nhật khoảng 30 khung/giây, giảm tải CPU/GPU và hao pin khi mở camera.
+- Giao diện: Viền sáng AI dịu hơn, bớt chói, ít hạt lấp lánh hơn.
+- Sửa lỗi: Viền sáng AI không còn tràn ra ngoài khung ảnh đang tinh chỉnh.
 ## 5.9 #24
 - Chụp: Thước cân bằng chỉ hiện khi bật lưới.
 ## 5.8 #23

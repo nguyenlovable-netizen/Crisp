@@ -5,7 +5,9 @@ RA BAN CAP NHAT MOI
    - Bao mat: ...
    - Hieu nang: ...
    - Giao dien: ...
-   (so sau dau # phai bang versionCode; nhan "Bao mat:", "Hieu nang:" se duoc to mau trong app)
+   (so sau dau # phai bang versionCode)
+   Nhan duoc nhan dang va gom nhom trong man Cap nhat: Bao mat, Hieu nang (hoac Toc do),
+   Hieu suat, Sua loi, Giao dien, Anh, Chup. Dau "- ★" dau dong = thay doi lon (Diem noi bat).
 3. Chay capnhat.sh. Doi ~8 phut. GitHub tu tao Release, ma SHA-256 va ghi chu.
 4. Nguoi dung: mo app, bam banh rang > Cap nhat, hoac app tu bao khi mo lai.
 Luu y: repo Public, giu nguyen crisp.jks (khong commit). Secret KEYSTORE_B64 bat buoc; KS_PASS tuy chon.
