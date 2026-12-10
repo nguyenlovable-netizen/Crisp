@@ -58,65 +58,34 @@ import kotlin.math.roundToInt
 /** Ảnh nền thu nhỏ, làm mờ của khung ngắm. Các miếng kính "nhìn xuyên" vào đây. */
 object Backdrop {
     var frame by mutableStateOf<ImageBitmap?>(null)
-    var root = IntSize.Zero
+    val matrix = AMatrix()
+    var look: FloatArray? = null
     var light by mutableStateOf(0f)
 }
 
-/** Lấy khung ngắm ở cỡ rất nhỏ (~12 lần/giây) nên gần như không tốn máy. */
+/** Lấy khung ngắm theo từng nhịp màn hình, không làm mờ, không xử lý bằng CPU. */
 suspend fun feedBackdrop(pv: PreviewView, look: () -> FloatArray?, active: () -> Boolean) {
-    val w = 144
-    var raw: Bitmap? = null
-    val out = arrayOfNulls<Bitmap>(3)
+    val buf = arrayOfNulls<Bitmap>(3)
     var n = 0
     try {
         while (true) {
-            delay(30)
+            withFrameNanos { }
             val tv = (0 until pv.childCount).map { pv.getChildAt(it) }.filterIsInstance<TextureView>().firstOrNull()
-            if (!active() || tv == null || !tv.isAvailable || pv.width == 0 || tv.width == 0) continue
-            val k = w / pv.width.toFloat()
-            val h = (pv.height * k).roundToInt().coerceAtLeast(1)
-            val rh = (w * tv.height / tv.width).coerceAtLeast(1)
-            val src = raw?.takeIf { it.height == rh } ?: Bitmap.createBitmap(w, rh, Bitmap.Config.ARGB_8888).also { raw = it }
-            tv.getBitmap(src)
+            if (!active() || tv == null || !tv.isAvailable || tv.width == 0) { delay(100); continue }
+            val w = 360; val h = (w * tv.height / tv.width).coerceAtLeast(1)
             val i = n++ % 3
-            val dst = out[i]?.takeIf { it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out[i] = it }
-            // Đặt đúng vị trí như đang hiện trên màn hình (cắt, xoay, lật camera trước)
-            val m = AMatrix().apply {
-                setScale(tv.width / w.toFloat(), tv.height / rh.toFloat())
+            val b = buf[i]?.takeIf { it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { buf[i] = it }
+            tv.getBitmap(b)
+            Backdrop.matrix.apply {
+                setScale(tv.width / w.toFloat(), tv.height / h.toFloat())
                 postConcat(tv.getTransform(null))
                 postConcat(tv.matrix)
                 postTranslate(tv.left.toFloat(), tv.top.toFloat())
-                postScale(k, k)
             }
-            val paint = APaint(APaint.FILTER_BITMAP_FLAG).apply { val cm = look()?.let { android.graphics.ColorMatrix(it) } ?: android.graphics.ColorMatrix()
-                cm.postConcat(android.graphics.ColorMatrix().apply { setSaturation(1.35f) })
-                colorFilter = ColorMatrixColorFilter(cm) }
-            ACanvas(dst).apply { drawColor(android.graphics.Color.BLACK); drawBitmap(src, m, paint) }
-            withContext(Dispatchers.Default) { blur(dst) }
-            Backdrop.root = IntSize(pv.width, pv.height)
-            Backdrop.frame = dst.asImageBitmap()
+            Backdrop.look = look()
+            Backdrop.frame = b.asImageBitmap()
         }
     } finally { Backdrop.frame = null }
-}
-
-private fun blur(b: Bitmap, r: Int = 1) {
-    val w = b.width; val h = b.height
-    var a = IntArray(w * h); b.getPixels(a, 0, w, 0, 0, w, h)
-    var c = IntArray(w * h)
-    repeat(4) { pass ->
-        val flat = pass % 2 == 0
-        for (y in 0 until h) for (x in 0 until w) {
-            var rr = 0; var g = 0; var bl = 0
-            for (d in -r..r) {
-                val p = if (flat) a[y * w + (x + d).coerceIn(0, w - 1)] else a[(y + d).coerceIn(0, h - 1) * w + x]
-                rr += (p shr 16) and 255; g += (p shr 8) and 255; bl += p and 255
-            }
-            val n = 2 * r + 1
-            c[y * w + x] = (0xFF shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (bl / n)
-        }
-        val t = a; a = c; c = t
-    }
-    b.setPixels(a, 0, w, 0, 0, w, h)
 }
 
 /** Lưới thấu kính bo tròn: mép bẻ hình mạnh, giữa gần như phẳng. k = độ lệch riêng cho từng màu. */
@@ -153,10 +122,14 @@ private fun lens(cv: ACanvas, w: Float, h: Float, r: Float, band: Float, amp: Fl
     cv.drawVertices(ACanvas.VertexMode.TRIANGLES, v.size, v, 0, t, 0, null, 0, idx, 0, n, paint)
 }
 
-private fun channel(c: Int) = ColorMatrixColorFilter(FloatArray(20).also { it[c * 6] = 1f; it[18] = 1f })
+private fun channel(c: Int): ColorMatrixColorFilter {
+    val cm = Backdrop.look?.let { android.graphics.ColorMatrix(it) } ?: android.graphics.ColorMatrix()
+    cm.postConcat(android.graphics.ColorMatrix(FloatArray(20).also { it[c * 6] = 1f; it[18] = 1f }))
+    return ColorMatrixColorFilter(cm)
+}
 
 /** Liquid glass: khúc xạ, tán sắc ở mép, viền sáng theo độ nghiêng máy, phồng và loé sáng khi chạm. */
-fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color(0x18000000), zoom: Float = 1.04f): Modifier = composed {
+fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color.Transparent, zoom: Float = 1.04f): Modifier = composed {
     var pos by remember { mutableStateOf(Offset.Zero) }
     var down by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(Offset.Zero) }
@@ -189,7 +162,7 @@ fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color(0x18000000), zoom: F
         clipPath(shape) {
             if (bg != null && Build.VERSION.SDK_INT >= 29) {
                 val shader = BitmapShader(bg.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                shader.setLocalMatrix(AMatrix().apply { setScale(Backdrop.root.width / bg.width.toFloat(), Backdrop.root.height / bg.height.toFloat()) })
+                shader.setLocalMatrix(Backdrop.matrix)
                 val band = minOf(rad, 22.dp.toPx())
                 val amp = band * (1.3f + 0.5f * p)
                 drawIntoCanvas {
@@ -202,13 +175,13 @@ fun Modifier.glass(corner: Dp = 100.dp, tint: Color = Color(0x18000000), zoom: F
                     }
                 }
             } else if (bg != null) {
-                drawImage(bg, dstOffset = IntOffset(-pos.x.roundToInt(), -pos.y.roundToInt()), dstSize = Backdrop.root)
+                drawIntoCanvas { it.nativeCanvas.drawBitmap(bg.asAndroidBitmap(), AMatrix(Backdrop.matrix).apply { postTranslate(-pos.x, -pos.y) }, APaint(APaint.FILTER_BITMAP_FLAG)) }
             } else drawRect(Color(0x8C26262C))
             drawRect(tint)
-            drawRect(Brush.verticalGradient(0f to Color(0x24FFFFFF), .5f to Color(0x00FFFFFF), 1f to Color(0x12FFFFFF)))
+            drawRect(Brush.verticalGradient(0f to Color(0x14FFFFFF), .5f to Color(0x00FFFFFF), 1f to Color(0x08FFFFFF)))
             if (p > 0.01f) drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = (0.38f * p).coerceIn(0f, 1f)), Color.Transparent),
                 finger, maxOf(h, 60.dp.toPx())), blendMode = BlendMode.Plus)
-            drawRoundRect(Color(0x12FFFFFF), cornerRadius = cr, style = Stroke(7.dp.toPx()))
+            drawRoundRect(Color(0x0AFFFFFF), cornerRadius = cr, style = Stroke(5.dp.toPx()))
         }
         val a = (225f + Backdrop.light) * (Math.PI.toFloat() / 180f)
         val dir = Offset(cos(a), sin(a)) * (size.minDimension * 0.75f)
@@ -245,13 +218,14 @@ fun GlassSegmented(labels: List<String>, selected: Int, itemW: Dp, onSelect: (In
             Box(Modifier.offset { IntOffset((itemW.toPx() * (pos.value - stretch / 2)).roundToInt(), 0) }
                 .width(itemW * (1f + stretch)).fillMaxHeight()
                 .graphicsLayer { scaleY = 1f + lift * 0.3f; scaleX = 1f + lift * 0.08f }
-                .glass(tint = Color(0x26FFFFFF), zoom = 1.18f + lift * 0.12f))
+                .glass(tint = Color(0x1AFFFFFF), zoom = 1.18f + lift * 0.12f))
         }
         Row {
             labels.forEachIndexed { i, t ->
                 val on = i == selected
                 Box(Modifier.width(itemW).fillMaxHeight().selectable(on, remember { MutableInteractionSource() }, null) { pick(i) }, Alignment.Center) {
                     Text(t, color = if (on) Gold else Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false,
+                        style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xB3000000), blurRadius = 6f)),
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                         modifier = if (t.length <= 3 && itemW < 60.dp) Modifier.graphicsLayer { rotationZ = UiRot.value } else Modifier)
                 }

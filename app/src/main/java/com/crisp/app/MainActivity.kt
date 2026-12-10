@@ -258,7 +258,7 @@ fun CameraScreen() {
         val ob = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
                 val now = System.currentTimeMillis()
-                if (now - lastCheck > 5 * 60_000L) {
+                if (prefs.getBoolean("auto", true) && now - lastCheck > 5 * 60_000L) {
                     lastCheck = now
                     scope.launch { update = Updater.latest()?.takeIf { it.code > curCode } }
                 }
@@ -408,7 +408,7 @@ fun CameraScreen() {
 
         // Thanh trên: flash, hẹn giờ | lưới, cài đặt
         Row(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0x59000000), Color.Transparent)))
+            .background(Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent)))
             .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -430,7 +430,7 @@ fun CameraScreen() {
 
         // Thanh dưới
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x26000000), Color(0x73000000))))
             .navigationBarsPadding().padding(top = 48.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             androidx.compose.animation.AnimatedVisibility(showLooks,
                 enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.7f, 380f)),

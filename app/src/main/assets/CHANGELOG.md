@@ -1,3 +1,7 @@
+## 5.6 #21
+- Giao diện: Kính trong hơn, bám khung ngắm theo từng khung hình.
+- Giao diện: Màn Cập nhật phần mềm mới, chỉ hiện bản mới nhất.
+- Ảnh: Giảm viền sáng giả quanh các cạnh.
 ## 5.5 #20
 - Tốc độ: Chụp không trễ màn trập (máy hỗ trợ). Đủ sáng chụp 1 khung, thiếu sáng 3 khung, đêm 4 khung.
 - Ảnh: Vùng trắng sáng trong, không còn xám đục; chi tiết nét hơn bản 5.4.

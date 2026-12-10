@@ -140,6 +140,12 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
             val m = abs(det)
             if (m < core) det *= m / core
             det /= 1f + abs(det) / 90f
+            // chặn viền sáng/tối giả: không vượt quá điểm lân cận quá xa
+            val l = y[max(i - 1, 0)].toInt() and 255; val rt = y[min(i + 1, n - 1)].toInt() and 255
+            val up = y[max(i - w, 0)].toInt() and 255; val dn = y[min(i + w, n - 1)].toInt() and 255
+            val floor = min(yy, min(min(l, rt), min(up, dn))) - 14
+            val ceil = max(yy, max(max(l, rt), max(up, dn))) + 14
+            det = (yy + det).coerceIn(floor.toFloat(), ceil.toFloat()) - yy
             // HDR cục bộ: nâng vùng tối, giữ lại chi tiết vùng cháy
             val around = b2[i].toInt() and 255
             val shade = max(0, 120 - around) / 120f
