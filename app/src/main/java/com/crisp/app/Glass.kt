@@ -1,6 +1,10 @@
 package com.crisp.app
 
-import android.graphics.*
+import android.graphics.Bitmap
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Canvas as ACanvas
+import android.graphics.Matrix as AMatrix
+import android.graphics.Paint as APaint
 import android.view.TextureView
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.*
@@ -59,15 +63,15 @@ suspend fun feedBackdrop(pv: PreviewView, look: () -> FloatArray?, active: () ->
             val i = n++ and 1
             val dst = out[i]?.takeIf { it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out[i] = it }
             // Đặt đúng vị trí như đang hiện trên màn hình (cắt, xoay, lật camera trước)
-            val m = Matrix().apply {
+            val m = AMatrix().apply {
                 setScale(tv.width / w.toFloat(), tv.height / rh.toFloat())
                 postConcat(tv.getTransform(null))
                 postConcat(tv.matrix)
                 postTranslate(tv.left.toFloat(), tv.top.toFloat())
                 postScale(k, k)
             }
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { look()?.let { colorFilter = ColorMatrixColorFilter(it) } }
-            Canvas(dst).apply { drawColor(android.graphics.Color.BLACK); drawBitmap(src, m, paint) }
+            val paint = APaint(APaint.FILTER_BITMAP_FLAG).apply { look()?.let { colorFilter = ColorMatrixColorFilter(it) } }
+            ACanvas(dst).apply { drawColor(android.graphics.Color.BLACK); drawBitmap(src, m, paint) }
             withContext(Dispatchers.Default) { blur(dst) }
             Backdrop.root = IntSize(pv.width, pv.height)
             Backdrop.frame = dst.asImageBitmap()
