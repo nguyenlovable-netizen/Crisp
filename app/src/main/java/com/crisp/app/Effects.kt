@@ -191,5 +191,5 @@ fun Pill(text: String, key: Any, modifier: Modifier) {
     }
     Text(text, color = Color.White, fontSize = 13.sp,
         modifier = modifier.graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (a.value - 1f) * 24f }
-            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).padding(horizontal = 16.dp, vertical = 8.dp))
+            .glass().padding(horizontal = 16.dp, vertical = 8.dp))
 }

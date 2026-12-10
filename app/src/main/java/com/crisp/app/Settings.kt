@@ -26,13 +26,12 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun SCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp), content = content)
+    Column(Modifier.fillMaxWidth().glass(24.dp, Color(0x14000000)).padding(16.dp), content = content)
 }
 
 @Composable
 private fun SBtn(text: String, primary: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp))
-        .background(if (primary) Gold else Color(0xFF2C2C2E))
+    Box(Modifier.fillMaxWidth().height(46.dp).then(if (primary) Modifier.clip(CircleShape).background(Gold) else Modifier.glass().clip(CircleShape))
         .clickable(enabled = enabled, onClick = onClick), Alignment.Center) {
         Text(text, color = if (primary) Color.Black else Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -108,10 +107,11 @@ fun SettingsScreen(curName: String, curCode: Int, onUpdate: (Updater.Release?) -
     val latest = releases?.firstOrNull()
     val hasNew = latest != null && latest.code > curCode
 
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(Color(0xFF1B2140), Color(0xFF07080D), Color(0xFF241A2E)))).pointerInput(Unit) { detectTapGestures { } }) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2C2C2E)).clickable { onClose() }, Alignment.Center) {
+                Box(Modifier.size(40.dp).glass().clip(CircleShape).clickable { onClose() }, Alignment.Center) {
                     Text("‹", color = Color.White, fontSize = 26.sp)
                 }
                 Spacer(Modifier.width(14.dp))

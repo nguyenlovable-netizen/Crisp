@@ -1,3 +1,6 @@
+## 5.3 #18
+- Giao diện: Kính lỏng (Liquid Glass) bản nhẹ cho nút, nhãn và thẻ cài đặt: nền mờ theo khung ngắm, mép khúc xạ, viền bắt sáng.
+- Giao diện: Thanh chế độ và zoom có viên kính trượt đàn hồi, kéo được bằng ngón tay.
 
 ## 5.2 #17
 - Ảnh: Làm nét mạnh và rõ hơn: chi tiết mịn, viền và độ tương phản cục bộ đều tăng, vẫn chặn hạt nhiễu và viền sáng thừa.

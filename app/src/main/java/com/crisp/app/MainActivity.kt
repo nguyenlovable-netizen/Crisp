@@ -331,6 +331,12 @@ fun CameraScreen() {
     SideEffect { Keys.shutter = { if (!showGallery && !showSettings && !showCompare && !liquid) { startShot(); true } else false } }
     DisposableEffect(Unit) { onDispose { Keys.shutter = null } }
 
+    val covered by rememberUpdatedState(showGallery || showSettings || showCompare || liquid)
+    val lookNow by rememberUpdatedState(if (look == 0) null else LOOKS[look].matrix(lookK))
+    LaunchedEffect(covered) {
+        if (!covered) feedBackdrop(previewView, { lookNow }) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
 
@@ -396,18 +402,18 @@ fun CameraScreen() {
                 modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset((p.x + 46.dp.toPx()).roundToInt(), (p.y - 8.dp.toPx()).roundToInt()) })
         }
         if (showZoom) Text("${(zoom * 10).roundToInt() / 10f}×", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
-            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).padding(horizontal = 16.dp, vertical = 8.dp), color = Gold, fontSize = 16.sp)
+            .glass().padding(horizontal = 16.dp, vertical = 8.dp), color = Gold, fontSize = 16.sp)
 
         // Thanh trên: flash, hẹn giờ | lưới, cài đặt
         Row(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
+            .background(Brush.verticalGradient(listOf(Color(0x59000000), Color.Transparent)))
             .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn({ flash = !flash }) { drawBolt(if (flash) Gold else Ice, flash) }
-                Box(Modifier.size(40.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Color(0x66000000))
+                Box(Modifier.size(40.dp).glass().clip(CircleShape)
                     .clickable { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, Alignment.Center) {
-                    Text(if (timer == 0) "⏱" else "${timer}s", color = if (timer == 0) Ice else Gold, fontSize = 13.sp)
+                    Text(if (timer == 0) "⏱" else "${timer}s", color = if (timer == 0) Ice else Gold, fontSize = 13.sp, modifier = Modifier.graphicsLayer { rotationZ = UiRot.value })
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -422,7 +428,7 @@ fun CameraScreen() {
 
         // Thanh dưới
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color.Black)))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000))))
             .navigationBarsPadding().padding(top = 48.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (showLooks) {
                 LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -446,7 +452,7 @@ fun CameraScreen() {
             }
             if (night) {
                 Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 4 khung, giữ yên ~1 giây", color = Gold, fontSize = 12.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 5.dp))
+                    modifier = Modifier.glass().padding(horizontal = 12.dp, vertical = 5.dp))
                 Spacer(Modifier.height(10.dp))
             }
             val zr = cam?.cameraInfo?.zoomState?.value
@@ -456,29 +462,14 @@ fun CameraScreen() {
                 add(1f); add(2f)
                 if ((zr?.maxZoomRatio ?: 1f) >= 5f) add(5f)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                stops.forEach { z ->
-                    val sel = kotlin.math.abs(zoom - z) < 0.05f
-                    Box(Modifier.size(36.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Color(0x66000000)).clickable { zoom = z }, Alignment.Center) {
-                        Text(if (z < 1f) "${(z * 10).roundToInt() / 10f}" else "${z.toInt()}×", color = if (sel) Gold else Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                MODES.forEach { m ->
-                    val col by animateColorAsState(if (mode == m) Gold else Color(0xB3FFFFFF), tween(200), label = "mode")
-                    val bg by animateColorAsState(if (mode == m) Color(0x2EFFD60A) else Color.Transparent, tween(200), label = "modebg")
-                    Text(m, color = col, fontSize = 12.sp, letterSpacing = 1.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { mode = m }
-                            .padding(horizontal = 12.dp, vertical = 6.dp))
-                }
-            }
+            GlassSegmented(stops.map { if (it < 1f) "${(it * 10).roundToInt() / 10f}" else "${it.toInt()}×" },
+                stops.indexOfFirst { kotlin.math.abs(zoom - it) < 0.05f }, 46.dp) { zoom = stops[it] }
+            Spacer(Modifier.height(12.dp))
+            val modeW = minOf(88.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 32.dp) / MODES.size)
+            GlassSegmented(MODES, MODES.indexOf(mode), modeW) { mode = MODES[it] }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).graphicsLayer { rotationZ = UiRot.value }.clip(RoundedCornerShape(10.dp)).background(Panel)
-                    .border(1.dp, Color(0x4DFFFFFF), RoundedCornerShape(10.dp))
+                Box(Modifier.size(54.dp).graphicsLayer { rotationZ = UiRot.value }.glass(16.dp).padding(3.dp).clip(RoundedCornerShape(13.dp))
                     .clickable {
                         if (working > 0) liquid = true
                         else if (compare != null) showCompare = true else showGallery = true
@@ -500,14 +491,14 @@ fun CameraScreen() {
         Pill("Đã lưu", saved, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         Pill("Đã hoàn thiện", done, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         if (holdN > 0) Text("Giữ yên máy · $hold/$holdN", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
-            .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).padding(horizontal = 16.dp, vertical = 8.dp), color = Color.White, fontSize = 14.sp)
+            .glass().padding(horizontal = 16.dp, vertical = 8.dp), color = Color.White, fontSize = 14.sp)
         if (count > 0) Text("$count", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }, color = Color.White, fontSize = 88.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
 
         // Báo có bản mới: nhẹ nhàng, bấm vào để mở trung tâm cập nhật
         update?.let { u ->
             if (!showSettings) Text("Có bản ${u.name} · Cập nhật", color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)
-                    .clip(RoundedCornerShape(20.dp)).background(Color(0xCC2C2C2E)).clickable { showSettings = true }
+                    .glass().clip(CircleShape).clickable { showSettings = true }
                     .padding(horizontal = 14.dp, vertical = 8.dp))
         }
 
@@ -531,10 +522,10 @@ fun Shutter(busy: Boolean, night: Boolean = false, prog: Float = 0f, onClick: ()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, tween(100), label = "shutter")
     val p by animateFloatAsState(prog, tween(250), label = "hold")
     val inner by animateColorAsState(if (busy) Color(0xFFBDBDBD) else if (night) Color(0xFFFFE27A) else Color.White, tween(200), label = "inner")
-    Canvas(Modifier.size(80.dp).graphicsLayer { scaleX = s; scaleY = s }
+    Canvas(Modifier.size(80.dp).graphicsLayer { scaleX = s; scaleY = s }.glass()
         .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick)) {
         val sw = 3.dp.toPx(); val r = size.minDimension / 2
-        drawCircle(Color.White, r - sw / 2, style = Stroke(sw))
+        drawCircle(Color(0xB3FFFFFF), r - sw / 2, style = Stroke(sw))
         if (p > 0f) drawArc(Gold, -90f, 360f * p, false, Offset(sw / 2, sw / 2), Size(size.width - sw, size.height - sw), style = Stroke(sw, cap = StrokeCap.Round))
         drawCircle(inner, r - 9.dp.toPx())
     }
@@ -560,7 +551,10 @@ fun DrawScope.drawGear(c: Color) {
 
 @Composable
 fun IconBtn(onClick: () -> Unit, size: Int = 40, draw: DrawScope.() -> Unit) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onClick), Alignment.Center) {
+    val src = remember { MutableInteractionSource() }
+    val s = pressScale(src)
+    Box(Modifier.size(size.dp).graphicsLayer { scaleX = s; scaleY = s }.glass().clip(CircleShape)
+        .clickable(interactionSource = src, indication = null, onClick = onClick), Alignment.Center) {
         Canvas(Modifier.size(20.dp).graphicsLayer { rotationZ = UiRot.value }) { draw() }
     }
 }
@@ -617,8 +611,8 @@ fun CompareView(before: Bitmap, after: Bitmap, onClose: () -> Unit) {
         }
         Text("Trước", color = Ice, fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(24.dp))
         Text("Sau", color = Ice, fontSize = 13.sp, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(24.dp))
-        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(40.dp).clip(CircleShape)
-            .background(Color(0x99000000)).clickable { onClose() }, Alignment.Center) {
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(40.dp).glass().clip(CircleShape)
+            .clickable { onClose() }, Alignment.Center) {
             Text("✕", color = Ice, fontSize = 16.sp)
         }
     }
@@ -738,7 +732,7 @@ fun GalleryView(onClose: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text("Thư viện", color = Color.White, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x99000000))
+            Box(Modifier.size(40.dp).glass().clip(CircleShape)
                 .clickable { if (open >= 0) open = -1 else onClose() }, Alignment.Center) { Text("✕", color = Ice, fontSize = 16.sp) }
         }
     }
@@ -812,6 +806,6 @@ fun GalleryBar(u: Uri, modifier: Modifier, onDeleted: () -> Unit) {
 @Composable
 private fun GBtn(t: String, c: Color, onClick: () -> Unit) {
     Text(t, color = c, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x33FFFFFF)).clickable(onClick = onClick)
+        modifier = Modifier.glass().clip(CircleShape).clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp))
 }
