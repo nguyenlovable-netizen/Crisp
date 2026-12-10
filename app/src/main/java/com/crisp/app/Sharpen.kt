@@ -38,7 +38,7 @@ fun processShot(files: List<File>, level: Int, ctx: Context, night: Boolean = fa
 }
 
 /** Độ mạnh làm nét: 0.6 nhẹ, 1.0 vừa, 1.4 gắt. Đổi ở đây. */
-const val STRENGTH = 1.1f
+const val STRENGTH = 1.25f
 
 fun decodeSmall(f: File, sample: Int): Bitmap {
     var b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
@@ -143,7 +143,7 @@ fun enhance(src: Bitmap, strength: Float): Bitmap {
             // HDR cục bộ: nâng vùng tối, giữ lại chi tiết vùng cháy
             val around = b2[i].toInt() and 255
             val shade = max(0, 120 - around) / 120f
-            val dy = lut[yy] - yy + det + yy * 0.45f * shade * shade - max(0, around - 175) * 0.22f
+            val dy = lut[yy] - yy + det + yy * 0.45f * shade * shade - max(0, around - 175) * 0.22f * ((255 - yy) / 60f).coerceIn(0f, 1f)
             val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
             val sat = (max(r, max(g, b)) - min(r, min(g, b))) / 255f
             val k = 1f + 0.25f * (1f - sat)

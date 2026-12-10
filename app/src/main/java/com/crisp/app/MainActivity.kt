@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -148,7 +149,7 @@ fun CameraScreen() {
     val prefs = remember { ctx.getSharedPreferences("crisp", 0) }
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(100).build() }
+    val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG).setJpegQuality(95).build() }
     val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     var cam by remember { mutableStateOf<Camera?>(null) }
     var front by remember { mutableStateOf(false) }
@@ -283,7 +284,7 @@ fun CameraScreen() {
         val level = when (mode) { "GỐC" -> 0; "CHÂN DUNG" -> 2; else -> 1 }
         previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         val nightSw = night && !nightExt
-        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 6; else -> 3 }
+        val frames = when { flash || level == 0 || (night && nightExt) -> 1; night -> 4; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 70f } == true -> 3; else -> 1 }
         val lk = LOOKS[look]; val lkK = lookK
         scope.launch {
             val stamp = System.currentTimeMillis()
@@ -454,7 +455,7 @@ fun CameraScreen() {
                 Spacer(Modifier.height(12.dp))
             } }
             if (night) {
-                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 6 khung, giữ yên máy", color = Gold, fontSize = 12.sp,
+                Text(if (nightExt) "Đêm · xử lý bằng chip của máy" else "Đêm · ghép 4 khung, giữ yên ~1 giây", color = Gold, fontSize = 12.sp,
                     modifier = Modifier.glass().padding(horizontal = 12.dp, vertical = 5.dp))
                 Spacer(Modifier.height(10.dp))
             }

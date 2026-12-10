@@ -1,3 +1,6 @@
+## 5.5 #20
+- Tốc độ: Chụp không trễ màn trập (máy hỗ trợ). Đủ sáng chụp 1 khung, thiếu sáng 3 khung, đêm 4 khung.
+- Ảnh: Vùng trắng sáng trong, không còn xám đục; chi tiết nét hơn bản 5.4.
 ## 5.4 #19
 - Giao diện: Liquid glass làm lại: khúc xạ và tán sắc ở mép, viền sáng đổi theo độ nghiêng, chạm vào phồng lên và loé sáng.
 - Giao diện: Nền kính cập nhật nhanh hơn, bảng bộ lọc mở đàn hồi.

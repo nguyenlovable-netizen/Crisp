@@ -46,7 +46,7 @@ fun natural(src: Bitmap): Bitmap {
             var v = it * k
             val t = (v / 255f).coerceIn(0f, 1f)
             v += 40f * t * (1f - t) * (1f - t) * (1f - t)
-            if (v > 190f) v = 190f + (v - 190f) * 0.8f
+            if (v > 190f) { val s = (v - 190f) / 65f; v = 190f + 65f * (s - 0.2f * s * (1f - s)) }
             v.toInt().coerceIn(0, 255)
         }
     }
