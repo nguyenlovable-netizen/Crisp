@@ -32,7 +32,10 @@ object Updater {
     )
 
     /** Chỉ nhận địa chỉ HTTPS thuộc kho phát hành của Crisp trên GitHub. */
-    private fun trusted(url: String): Boolean = url.startsWith("https://github.com/$REPO/")
+    private fun trusted(url: String): Boolean = url.startsWith("https://github.com/$REPO/", ignoreCase = true)
+
+    /** Lý do gần nhất khiến một bản phát hành bị bỏ qua (để màn Cập nhật báo cho người dùng thay vì im lặng). */
+    @Volatile var lastNote: String = ""
 
     private fun get(url: String): String {
         require(url.startsWith("https://")) { "Chỉ dùng HTTPS" }
@@ -57,6 +60,7 @@ object Updater {
     /** Toàn bộ các bản đã phát hành, mới nhất trước. Null nếu không có mạng. */
     suspend fun releases(): List<Release>? = withContext(Dispatchers.IO) {
         try {
+            lastNote = ""
             val arr = JSONArray(get(API))
             val out = ArrayList<Release>()
             for (i in 0 until arr.length()) {
@@ -70,8 +74,11 @@ object Updater {
                     val a = assets.getJSONObject(k)
                     if (a.optString("name") == "Crisp.apk") apk = a
                 }
-                val a = apk ?: continue
-                if (!trusted(a.optString("browser_download_url"))) continue
+                if (apk == null) { lastNote = "Bản $tag không có file Crisp.apk"; continue }
+                val a = apk
+                if (!trusted(a.optString("browser_download_url"))) {
+                    lastNote = "Bản $tag bị bỏ qua vì địa chỉ tải lạ: " + a.optString("browser_download_url").take(70); continue
+                }
                 val name = j.optString("name").removePrefix("Crisp").trim().ifEmpty { tag }
                 out.add(Release(tag, code, name, j.optString("published_at").take(10), j.optString("body").trim(),
                     a.getString("browser_download_url"), a.optLong("size"), a.optString("digest").removePrefix("sha256:")))

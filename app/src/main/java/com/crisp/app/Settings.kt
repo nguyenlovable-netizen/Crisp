@@ -137,6 +137,7 @@ fun SettingsScreen(curName: String, curCode: Int, onUpdate: (Updater.Release?) -
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var pct by remember { mutableStateOf(0) }
     var detail by remember { mutableStateOf<Boolean?>(null) } // null: trang chính, false: bản đang dùng, true: bản mới
@@ -145,7 +146,10 @@ fun SettingsScreen(curName: String, curCode: Int, onUpdate: (Updater.Release?) -
     fun load() {
         scope.launch {
             loading = true; failed = false
-            val r = Updater.releases()
+            val first = Updater.releases()
+            // Danh sách trống: thử đọc version.json đi kèm bản phát hành mới nhất
+            val r = if (first != null && first.isEmpty()) (Updater.latest()?.let { listOf(it) } ?: first) else first
+            note = Updater.lastNote
             if (r == null) failed = true
             else {
                 all = r; latest = r.firstOrNull()?.takeIf { it.code > curCode }; onUpdate(latest)
@@ -267,6 +271,8 @@ fun SettingsScreen(curName: String, curCode: Int, onUpdate: (Updater.Release?) -
                                 else -> Text("Bạn đang dùng bản mới nhất.", color = Ink, fontSize = 15.sp)
                             }
                         }
+                        if (!loading && note.isNotEmpty()) Text(note, color = Color(0xFFFF9F0A), fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
                         if (!loading) {
                             if (lastCheck > 0) Text("Kiểm tra lần cuối: " + SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.getDefault()).format(Date(lastCheck)),
                                 color = Dim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))

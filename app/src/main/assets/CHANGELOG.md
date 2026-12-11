@@ -1,3 +1,6 @@
+## 6.4 #29
+- ★ Sửa lỗi: Màn Cập nhật có thể không thấy bản mới dù GitHub đã phát hành: kiểm tra địa chỉ tải không còn phân biệt chữ hoa/chữ thường, và nếu danh sách bản trống thì tự đọc version.json.
+- Cập nhật: Nếu một bản bị bỏ qua (thiếu file Crisp.apk hoặc địa chỉ tải lạ), màn Cập nhật báo rõ lý do thay vì chỉ ghi "đang dùng bản mới nhất".
 ## 6.3 #28
 - ★ Ảnh: Khử nhiễu viết lại hoàn toàn để trị hạt màu xanh đỏ li ti như nhiễu sóng: đo mức nhiễu thật của từng ảnh, lọc màu và độ sáng ở nhiều tỉ lệ nên xoá cả hạt to lẫn hạt nhỏ, vẫn giữ viền và chi tiết.
 - ★ Chụp: Bật khử nhiễu chất lượng cao của chính camera và chụp ưu tiên chất lượng thay cho bộ đệm ZSL (ít khử nhiễu hơn). Bấm chụp có thể trễ hơn một chút.

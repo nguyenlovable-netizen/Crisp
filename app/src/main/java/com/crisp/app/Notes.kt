@@ -33,7 +33,7 @@ object Notes {
     }
 
     /** Đọc ghi chú dạng "- Nhãn: nội dung". Dòng bắt đầu bằng ★ là thay đổi lớn. */
-    fun parse(notes: String): List<Change> = notes.lines().map { it.trim() }.filter { it.startsWith("-") }.map { raw ->
+    fun parse(notes: String): List<Change> = (if ('\n' !in notes) notes.replace(" - ", "\n- ") else notes).lines().map { it.trim() }.filter { it.startsWith("-") }.map { raw ->
         var t = raw.removePrefix("-").trim()
         val major = t.startsWith("★") || t.startsWith("!")
         t = t.removePrefix("★").removePrefix("!").trim()
