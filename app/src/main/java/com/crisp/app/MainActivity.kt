@@ -122,21 +122,10 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Bản cuối: không mở camera, chỉ hiện lời chia tay (xem Farewell.kt)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Gold, background = Bg, surface = Panel)) {
-                val perms = if (Build.VERSION.SDK_INT < 29)
-                    arrayOf(Manifest.permission.CAMERA, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                else arrayOf(Manifest.permission.CAMERA)
-                var ok by remember { mutableStateOf(perms.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) }
-                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> ok = r.values.all { it } }
-                if (ok) CameraScreen() else Column(Modifier.fillMaxSize().background(Bg).padding(40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                    Text("Sẵn sàng chụp", color = Ice, fontSize = 24.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Cho phép dùng camera để bắt đầu.", color = Dim, fontSize = 14.sp)
-                    Spacer(Modifier.height(28.dp))
-                    Button(onClick = { ask.launch(perms) }, colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Bg)) { Text("Cho phép camera") }
-                }
-                Splash(stringResource(R.string.app_name))
+                FarewellScreen()
             }
         }
     }
