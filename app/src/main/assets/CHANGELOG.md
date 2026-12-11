@@ -1,3 +1,5 @@
+## 6.6 #31
+- ★ Sửa lỗi: Cập nhật không còn báo sai "chữ ký không khớp" trên máy không cho đọc chữ ký file chưa cài; Android vẫn tự từ chối nếu chữ ký thật sự khác.
 ## 6.5 #30
 - ★ Giao diện: Nút chụp làm lại: vành kính sáng chéo, lõi ngọc trai có chiều sâu, quầng sáng mềm (ngả vàng khi chụp đêm).
 - ★ Giao diện: Nút trên cùng (flash, hẹn giờ, bộ lọc, lưới) sáng viền vàng ngay trên kính khi đang bật, nhìn là biết trạng thái.

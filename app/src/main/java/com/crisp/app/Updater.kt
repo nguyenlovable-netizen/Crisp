@@ -147,9 +147,13 @@ object Updater {
         if (apk.packageName != ctx.packageName) return "File tải về không phải ứng dụng Crisp"
         val me = pm.getPackageInfo(ctx.packageName, fl)
         if (apk.longVersionCode <= me.longVersionCode) return "Bản tải về không mới hơn bản đang dùng"
-        val a = apk.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
-        val b = me.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
-        if (a.isNullOrEmpty() || a != b) return "Chữ ký của file tải về không khớp với bản đang dùng"
+        // Một số máy (ColorOS...) không trả chữ ký của file APK chưa cài: khi đó để chính Android kiểm tra lúc cài (nó luôn từ chối nếu khác chữ ký).
+        fun certs(si: android.content.pm.SigningInfo?): Set<String> =
+            ((if (si == null) null else if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory)
+                ?.map { it.toCharsString() } ?: emptyList()).toSet()
+        val a = certs(apk.signingInfo)
+        val b = certs(me.signingInfo)
+        if (a.isNotEmpty() && b.isNotEmpty() && a.intersect(b).isEmpty()) return "Chữ ký của file tải về không khớp với bản đang dùng"
         return null
     }
 
