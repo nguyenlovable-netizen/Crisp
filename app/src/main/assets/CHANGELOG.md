@@ -1,3 +1,11 @@
+## 6.5 #30
+- ★ Giao diện: Nút chụp làm lại: vành kính sáng chéo, lõi ngọc trai có chiều sâu, quầng sáng mềm (ngả vàng khi chụp đêm).
+- ★ Giao diện: Nút trên cùng (flash, hẹn giờ, bộ lọc, lưới) sáng viền vàng ngay trên kính khi đang bật, nhìn là biết trạng thái.
+- ★ Giao diện: Bảng điều khiển dưới chuyển sang nền gradient đen có đường viền sáng mảnh; ảnh thu nhỏ có viền kính; chọn chế độ có viên thuốc gradient viền vàng.
+- Giao diện: Khung lấy nét có quầng vàng mềm và chấm tâm; thanh trên tối dần mượt hơn để biểu tượng luôn dễ đọc.
+- Giao diện: Màn Cập nhật có nền chuyển màu nhẹ, thẻ bo tròn lớn có đổ bóng mềm, nút chính dạng gradient.
+- ★ Sửa lỗi: Cập nhật không còn kẹt ở 0%: app tự tải file qua HTTPS (có hiện phần trăm, tự báo lỗi khi mất mạng) thay vì nhờ trình tải của máy, vốn hay bị treo hoặc bị tắt trên một số điện thoại.
+- Bảo mật: Vẫn kiểm tra SHA-256, đúng gói Crisp, bản mới hơn và cùng chữ ký trước khi mở trình cài.
 ## 6.4 #29
 - ★ Sửa lỗi: Màn Cập nhật có thể không thấy bản mới dù GitHub đã phát hành: kiểm tra địa chỉ tải không còn phân biệt chữ hoa/chữ thường, và nếu danh sách bản trống thì tự đọc version.json.
 - Cập nhật: Nếu một bản bị bỏ qua (thiếu file Crisp.apk hoặc địa chỉ tải lạ), màn Cập nhật báo rõ lý do thay vì chỉ ghi "đang dùng bản mới nhất".

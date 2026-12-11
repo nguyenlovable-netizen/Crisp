@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -406,19 +407,19 @@ fun CameraScreen() {
 
         // Thanh trên: flash, hẹn giờ | lưới, cài đặt
         Row(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent)))
-            .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(Brush.verticalGradient(listOf(Color(0x8C000000), Color(0x33000000), Color.Transparent)))
+            .statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
             Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn({ flash = !flash }) { drawBolt(if (flash) Gold else Ice, flash) }
+                IconBtn({ flash = !flash }, active = flash) { drawBolt(if (flash) Gold else Ice, flash) }
                 Box(contentAlignment = Alignment.Center) {
-                    IconBtn({ timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }) { drawTimer(if (timer == 0) Ice else Gold, timer > 0) }
+                    IconBtn({ timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, active = timer > 0) { drawTimer(if (timer == 0) Ice else Gold, timer > 0) }
                     if (timer > 0) Text("$timer", Modifier.graphicsLayer { rotationZ = UiRot.value }.padding(top = 2.dp), color = Gold, fontSize = 9.sp)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn({ showLooks = !showLooks }) { drawLooks(if (look != 0 || showLooks) Gold else Ice) }
-                IconBtn({ grid = !grid }) { drawGridIcon(if (grid) Gold else Ice) }
+                IconBtn({ showLooks = !showLooks }, active = look != 0 || showLooks) { drawLooks(if (look != 0 || showLooks) Gold else Ice) }
+                IconBtn({ grid = !grid }, active = grid) { drawGridIcon(if (grid) Gold else Ice) }
                 Box {
                     IconBtn({ showSettings = true }) { drawGear(Ice) }
                     if (update != null) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(Color(0xFFFF453A)))
@@ -460,13 +461,16 @@ fun CameraScreen() {
             GlassSegmented(stops.map { if (it < 1f) ".5" else "${it.toInt()}×" },
                 stops.indexOfFirst { kotlin.math.abs(zoom - it) < 0.05f }, 44.dp, bare = true) { zoom = stops[it] }
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.fillMaxWidth().background(Color.Black).navigationBarsPadding().padding(top = 18.dp, bottom = 14.dp),
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF121214), Color.Black)))
+                .drawBehind { drawLine(Color(0x1FFFFFFF), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+                .navigationBarsPadding().padding(top = 18.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Shutter(busy || count > 0, night, if (holdN > 0) hold / holdN.toFloat() else 0f) { startShot() }
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     // Chạm: thư viện. Giữ: so sánh trước/sau
                     Box(Modifier.size(48.dp).graphicsLayer { rotationZ = UiRot.value }.clip(CircleShape).background(Panel)
+                        .border(1.5.dp, Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x1AFFFFFF), Color(0x80FFFFFF))), CircleShape)
                         .pointerInput(Unit) {
                             detectTapGestures(onLongPress = { if (compare != null) showCompare = true },
                                 onTap = { if (working > 0) liquid = true else showGallery = true })
@@ -523,10 +527,19 @@ fun Shutter(busy: Boolean, night: Boolean = false, prog: Float = 0f, onClick: ()
     val inner by animateColorAsState(if (busy) Color(0xFFBDBDBD) else if (night) Color(0xFFFFE27A) else Color.White, tween(200), label = "inner")
     Canvas(Modifier.size(80.dp).graphicsLayer { scaleX = s; scaleY = s }
         .clickable(interactionSource = src, indication = null, enabled = !busy, onClick = onClick)) {
-        val sw = 3.dp.toPx(); val r = size.minDimension / 2
-        drawCircle(Color(0xB3FFFFFF), r - sw / 2, style = Stroke(sw))
+        val sw = 3.5.dp.toPx(); val r = size.minDimension / 2
+        // quầng sáng mềm quanh nút (vàng khi chụp đêm)
+        val halo = if (night) Color(0xFFFFE27A) else Color.White
+        drawCircle(Brush.radialGradient(listOf(halo.copy(alpha = if (busy) 0.05f else 0.16f), Color.Transparent), center, r * 1.25f), r * 1.25f, center)
+        // vành ngoài: sáng chéo như kính
+        drawCircle(Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0x66FFFFFF), Color(0xE6FFFFFF)), Offset.Zero, Offset(size.width, size.height)),
+            r - sw / 2, style = Stroke(sw))
         if (p > 0f) drawArc(Gold, -90f, 360f * p, false, Offset(sw / 2, sw / 2), Size(size.width - sw, size.height - sw), style = Stroke(sw, cap = StrokeCap.Round))
-        drawCircle(inner, r - 9.dp.toPx())
+        // lõi: bóng đổ nhẹ + ngọc trai (sáng ở trên, ấm dần xuống dưới)
+        val ir = r - 9.dp.toPx()
+        drawCircle(Color(0x33000000), ir, Offset(center.x, center.y + 1.5.dp.toPx()))
+        drawCircle(inner, ir)
+        drawCircle(Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color.Transparent, Color(0x1A000000)), center.y - ir, center.y + ir), ir)
     }
 }
 
@@ -549,8 +562,8 @@ fun DrawScope.drawGear(c: Color) {
 }
 
 @Composable
-fun IconBtn(onClick: () -> Unit, size: Int = 40, draw: DrawScope.() -> Unit) {
-    Box(Modifier.size(size.dp).glass().clip(CircleShape)
+fun IconBtn(onClick: () -> Unit, size: Int = 40, active: Boolean = false, draw: DrawScope.() -> Unit) {
+    Box(Modifier.size(size.dp).glass(tint = if (active) Color(0x40FFD60A) else Color.Transparent).clip(CircleShape)
         .clickable(onClick = onClick), Alignment.Center) {
         Canvas(Modifier.size(20.dp).graphicsLayer { rotationZ = UiRot.value }) { draw() }
     }

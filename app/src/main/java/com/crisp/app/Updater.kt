@@ -1,6 +1,5 @@
 package com.crisp.app
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,7 +7,6 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -125,16 +123,7 @@ object Updater {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun sha256(ctx: Context, uri: Uri): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        ctx.contentResolver.openInputStream(uri)?.use { s ->
-            val buf = ByteArray(65536)
-            while (true) { val n = s.read(buf); if (n < 0) break; md.update(buf, 0, n) }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    private fun apkFile(ctx: Context) = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "crisp-update.apk")
+    private fun apkFile(ctx: Context) = File(File(ctx.cacheDir, "update").apply { mkdirs() }, "crisp-update.apk")
 
     /** Xoá file cập nhật đã tải từ lần trước (không để APK nằm lại máy). */
     fun cleanup(ctx: Context) { try { apkFile(ctx).delete() } catch (e: Exception) { } }
@@ -164,38 +153,40 @@ object Updater {
         return null
     }
 
-    /** Tải APK, kiểm tra SHA-256, gói, phiên bản và chữ ký, rồi mới mở trình cài đặt. Trả về thông báo lỗi, hoặc null nếu ổn. */
+    /** Tải APK bằng kết nối riêng (không phụ thuộc DownloadManager của máy, hay bị kẹt ở 0%), kiểm tra SHA-256, gói, phiên bản và chữ ký, rồi mới mở trình cài đặt. Trả về thông báo lỗi, hoặc null nếu ổn. */
     suspend fun download(ctx: Context, r: Release, onPct: (Int) -> Unit): String? {
         if (!trusted(r.apk)) return "Địa chỉ tải không đáng tin, đã huỷ"
         val want = expectedHash(r) ?: return "Bản này thiếu mã SHA-256 để kiểm tra, đã huỷ để an toàn"
-        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         cleanup(ctx)
-        val id = dm.enqueue(DownloadManager.Request(Uri.parse(r.apk))
-            .setTitle("Crisp ${r.name}")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, "crisp-update.apk"))
-        while (true) {
-            delay(250)
-            val st = withContext(Dispatchers.IO) {
-                dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-                    if (!c.moveToFirst()) null
-                    else Triple(c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                        c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                        c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)))
-                }
-            } ?: return "Tải bị huỷ"
-            if (st.third > 0) onPct((st.second * 100 / st.third).toInt())
-            if (st.first == DownloadManager.STATUS_FAILED) return "Tải thất bại, kiểm tra mạng rồi thử lại"
-            if (st.first == DownloadManager.STATUS_SUCCESSFUL) break
+        val f = apkFile(ctx)
+        val sum = withContext(Dispatchers.IO) {
+            try {
+                val c = URL(r.apk).openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = true
+                c.connectTimeout = 15000; c.readTimeout = 20000
+                c.setRequestProperty("User-Agent", "Crisp-Updater")
+                try {
+                    if (c.responseCode != 200) return@withContext "ERR:Máy chủ trả về mã ${c.responseCode}"
+                    val total = if (c.contentLengthLong > 0) c.contentLengthLong else r.size
+                    val md = MessageDigest.getInstance("SHA-256")
+                    var done = 0L; var last = -1
+                    c.inputStream.use { ins -> f.outputStream().use { out ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val n = ins.read(buf); if (n < 0) break
+                            out.write(buf, 0, n); md.update(buf, 0, n); done += n
+                            if (total > 0) { val p = (done * 100 / total).toInt().coerceIn(0, 100); if (p != last) { last = p; onPct(p) } }
+                        }
+                    } }
+                    md.digest().joinToString("") { "%02x".format(it) }
+                } finally { c.disconnect() }
+            } catch (e: Exception) { "ERR:Tải thất bại (${e.javaClass.simpleName}), kiểm tra mạng rồi thử lại" }
         }
-        val uri = dm.getUriForDownloadedFile(id) ?: return "Không mở được file đã tải"
-        val sum = withContext(Dispatchers.IO) { sha256(ctx, uri) }
-        if (!sum.equals(want, ignoreCase = true)) {
-            dm.remove(id)
-            return "File tải về không khớp mã SHA-256, đã huỷ để an toàn"
-        }
-        val bad = withContext(Dispatchers.IO) { verifyApk(ctx, apkFile(ctx)) }
-        if (bad != null) { dm.remove(id); return bad }
+        if (sum.startsWith("ERR:")) { cleanup(ctx); return sum.removePrefix("ERR:") }
+        if (!sum.equals(want, ignoreCase = true)) { cleanup(ctx); return "File tải về không khớp mã SHA-256, đã huỷ để an toàn" }
+        val bad = withContext(Dispatchers.IO) { verifyApk(ctx, f) }
+        if (bad != null) { cleanup(ctx); return bad }
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         return null

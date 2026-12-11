@@ -135,7 +135,9 @@ fun FocusRing(at: Offset) {
     Canvas(Modifier.fillMaxSize()) {
         val half = 38.dp.toPx() * s.value
         val c = Gold.copy(alpha = a.value.coerceIn(0f, 1f))
-        val sw = 1.2.dp.toPx(); val tk = 6.dp.toPx()
+        val sw = 1.4.dp.toPx(); val tk = 7.dp.toPx()
+        drawCircle(Brush.radialGradient(listOf(Gold.copy(alpha = 0.16f * a.value.coerceIn(0f, 1f)), Color.Transparent), at, half * 1.9f), half * 1.9f, at)
+        drawCircle(c, 2.dp.toPx(), at)
         drawRect(c, Offset(at.x - half, at.y - half), Size(half * 2, half * 2), style = Stroke(sw))
         drawLine(c, Offset(at.x, at.y - half), Offset(at.x, at.y - half + tk), sw)
         drawLine(c, Offset(at.x, at.y + half), Offset(at.x, at.y + half - tk), sw)

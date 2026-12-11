@@ -58,8 +58,8 @@ fun ModeCarousel(items: List<String>, selected: Int, modifier: Modifier, onSelec
         }
     }) {
         val mid = (maxWidth - itemW) / 2
-        Box(Modifier.offset(x = mid).width(itemW).fillMaxHeight().clip(CircleShape).background(Color(0xFF161618))
-            .border(1.dp, Color(0x2EFFFFFF), CircleShape))
+        Box(Modifier.offset(x = mid).width(itemW).fillMaxHeight().clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF2A2A2D), Color(0xFF131315))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFD60A), Color(0x1AFFD60A))), CircleShape))
         items.forEachIndexed { i, t ->
             Box(Modifier.offset { IntOffset((mid.toPx() + (i - pos) * itemW.toPx()).roundToInt(), 0) }.width(itemW).fillMaxHeight()
                 .graphicsLayer { alpha = (1f - abs(i - pos) * 0.3f).coerceIn(0f, 1f) }

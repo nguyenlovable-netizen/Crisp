@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -38,12 +40,15 @@ private class Info(
 
 @Composable
 private fun SCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color.White).padding(16.dp), content = content)
+    Column(modifier.fillMaxWidth()
+        .shadow(10.dp, RoundedCornerShape(28.dp), ambientColor = Color(0x1A1C1C28), spotColor = Color(0x261C1C28))
+        .clip(RoundedCornerShape(28.dp)).background(Color.White)
+        .border(1.dp, Color(0x0F000000), RoundedCornerShape(28.dp)).padding(18.dp), content = content)
 }
 
 @Composable
 private fun SBtn(text: String, primary: Boolean, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(if (primary) Blue else Color.Transparent)
+    Box(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(if (primary) Brush.verticalGradient(listOf(Color(0xFF3B9BFF), Blue)) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
         .clickable(onClick = onClick), Alignment.Center) {
         Text(text, color = if (primary) Color.White else Blue, fontSize = 16.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal)
     }
@@ -58,7 +63,8 @@ private fun Badge(text: String, bg: Color, fg: Color) {
 @Composable
 private fun TopBar(title: String, onBack: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), Alignment.Center) {
-        Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).background(Color.White).clickable { onBack() }, Alignment.Center) {
+        Box(Modifier.align(Alignment.CenterStart).size(44.dp).shadow(6.dp, CircleShape, ambientColor = Color(0x1A1C1C28), spotColor = Color(0x261C1C28))
+            .clip(CircleShape).background(Color.White).clickable { onBack() }, Alignment.Center) {
             Text("‹", color = Ink, fontSize = 28.sp)
         }
         Text(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -201,7 +207,7 @@ fun SettingsScreen(curName: String, curCode: Int, onUpdate: (Updater.Release?) -
 
     BackHandler(enabled = detail != null) { detail = null }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF2F2F7)).pointerInput(Unit) { detectTapGestures { } }
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFE9EEFB), Color(0xFFF2F2F7), Color(0xFFF2F2F7)))).pointerInput(Unit) { detectTapGestures { } }
         .statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         val d = detail
         val shown = if (d == true) fresh else if (d == false) cur else null
