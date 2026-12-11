@@ -1,3 +1,8 @@
+## 7.0 #35
+- ★ Ảnh: Dấu kính lỏng làm lại: mép kính bẻ ánh sáng và tán sắc màu như thấu kính thật, giữa là kính mờ, viền phản chiếu theo hướng đèn, bóng đổ hai lớp.
+- ★ Ảnh: Kính và chữ tự đổi sáng/tối theo nền ảnh để luôn đọc rõ.
+- ★ Hiệu năng: Tự chọn chất lượng theo máy (nhẹ, chuẩn, cao): máy yếu vẫn nhanh và đẹp, máy mạnh mịn nhất; thiếu RAM tự hạ bậc.
+- Giao diện: Ống kính có phản chiếu mống, thêm đường chia giữa hai khối thông tin.
 ## 6.9 #34
 - ★ Chụp: 0.5× ảo cho máy không có camera góc rộng: bấm .5, chụp ảnh giữa rồi xoay máy sang trái, sang phải theo hướng dẫn; app tự ghép 3 ảnh thành một ảnh rộng, cân sáng và trộn mép mềm.
 - Ảnh: Ảnh rộng cũng được khử nhiễu, làm nét, áp bộ lọc và dấu kính lỏng như ảnh thường.
