@@ -168,6 +168,7 @@ fun CameraScreen() {
     var liquid by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", false)) }
+    var stampOn by remember { mutableStateOf(prefs.getBoolean("stamp", true)) }
     var ev by remember { mutableStateOf(0f) }
     var focusAt by remember { mutableStateOf(0L) }
     var pinchAt by remember { mutableStateOf(0L) }
@@ -284,8 +285,8 @@ fun CameraScreen() {
     var done by remember { mutableStateOf(0) }
     var timer by remember { mutableStateOf(prefs.getInt("timer", 0)) }
     var count by remember { mutableStateOf(0) }
-    LaunchedEffect(mode, look, grid, timer) {
-        prefs.edit().putString("mode", mode).putInt("look", look).putBoolean("grid", grid).putInt("timer", timer).apply()
+    LaunchedEffect(mode, look, grid, timer, stampOn) {
+        prefs.edit().putString("mode", mode).putInt("look", look).putBoolean("grid", grid).putInt("timer", timer).putBoolean("stamp", stampOn).apply()
     }
     fun shoot() {
         if (busy) return
@@ -298,6 +299,7 @@ fun CameraScreen() {
         val nightSw = night && !nightExt
         val frames = when { flash || (night && nightExt) -> 1; night -> 4; mode == "AI-CRISP" -> 3; mode == "SHARP" -> 1; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 100f } == true -> 3; else -> 1 }
         val lk = LOOKS[look]; val lkK = lookK
+        val stampNow = stampOn; val frontNow = front; val modeNow = mode
         scope.launch {
             val stamp = System.currentTimeMillis()
             val files = mutableListOf<File>()
@@ -316,7 +318,8 @@ fun CameraScreen() {
             fly = thumb
             progress = 0; working++
             try {
-                val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx, nightSw, strength) { progress = it }.let { it.first to applyLook(if (level == 0) it.second else natural(it.second), lk, lkK) } } }
+                val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx, nightSw, strength) { progress = it }.let { it.first to applyLook(if (level == 0) it.second else natural(it.second), lk, lkK) }
+                    .let { pr -> if (stampNow) pr.first to stampGlass(pr.second, stampInfo(files[0], stamp, frontNow, modeNow, lk.name)) else pr } } }
                 val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
                 if (level != 0 || !lk.none) {
                     withContext(Dispatchers.IO) {
@@ -416,6 +419,7 @@ fun CameraScreen() {
                     IconBtn({ timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, active = timer > 0) { drawTimer(if (timer == 0) Ice else Gold, timer > 0) }
                     if (timer > 0) Text("$timer", Modifier.graphicsLayer { rotationZ = UiRot.value }.padding(top = 2.dp), color = Gold, fontSize = 9.sp)
                 }
+                IconBtn({ stampOn = !stampOn }, active = stampOn) { drawStampIcon(if (stampOn) Gold else Ice) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn({ showLooks = !showLooks }, active = look != 0 || showLooks) { drawLooks(if (look != 0 || showLooks) Gold else Ice) }
@@ -491,6 +495,7 @@ fun CameraScreen() {
 
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = blinkA)))
         fly?.let { FlyToThumb(it) { fly = null } }
+        Pill(if (stampOn) "Dấu kính lỏng: Bật" else "Dấu kính lỏng: Tắt", stampOn, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         Pill("Đã lưu", saved, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         Pill("Đã hoàn thiện", done, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         if (holdN > 0) Text("Giữ yên máy · $hold/$holdN", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
@@ -541,6 +546,13 @@ fun Shutter(busy: Boolean, night: Boolean = false, prog: Float = 0f, onClick: ()
         drawCircle(inner, ir)
         drawCircle(Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color.Transparent, Color(0x1A000000)), center.y - ir, center.y + ir), ir)
     }
+}
+
+/** Biểu tượng dấu kính lỏng: khung ảnh có thanh kính ở đáy. */
+fun DrawScope.drawStampIcon(c: Color) {
+    val w = size.width; val h = size.height; val sw = 1.6.dp.toPx()
+    drawRoundRect(c, Offset(sw / 2, sw / 2), Size(w - sw, h - sw), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = Stroke(sw))
+    drawRoundRect(c, Offset(w * .16f, h * .62f), Size(w * .68f, h * .2f), androidx.compose.ui.geometry.CornerRadius(h * .1f))
 }
 
 fun DrawScope.drawLooks(c: Color) {

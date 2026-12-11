@@ -1,3 +1,6 @@
+## 6.7 #32
+- ★ Ảnh: Dấu liquid glass ở đáy ảnh, đúng cả ảnh ngang lẫn dọc: nền là chính ảnh làm mờ rực màu, ánh sáng chéo, viền vát, bóng đổ mềm. Hiện tên máy, giờ chụp, ISO, tốc độ, khẩu độ, tiêu cự, camera, chế độ và độ phân giải.
+- Giao diện: Nút bật/tắt dấu kính lỏng ở thanh trên, có nhãn báo trạng thái.
 ## 6.6 #31
 - ★ Sửa lỗi: Cập nhật không còn báo sai "chữ ký không khớp" trên máy không cho đọc chữ ký file chưa cài; Android vẫn tự từ chối nếu chữ ký thật sự khác.
 ## 6.5 #30
