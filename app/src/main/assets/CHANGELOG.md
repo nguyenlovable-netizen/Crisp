@@ -1,3 +1,9 @@
+## 6.9 #34
+- ★ Chụp: 0.5× ảo cho máy không có camera góc rộng: bấm .5, chụp ảnh giữa rồi xoay máy sang trái, sang phải theo hướng dẫn; app tự ghép 3 ảnh thành một ảnh rộng, cân sáng và trộn mép mềm.
+- Ảnh: Ảnh rộng cũng được khử nhiễu, làm nét, áp bộ lọc và dấu kính lỏng như ảnh thường.
+## 6.8 #33
+- ★ Ảnh: Chọn kiểu dấu kính lỏng theo từng đời iPhone (17 Pro Max đến 13 Pro): thanh kính hiện tên máy, tiêu cự quy đổi theo mức zoom, khẩu độ, ống kính đang dùng, độ phân giải và chip của chính iPhone đó. ISO và tốc độ lấy từ ảnh thật.
+- Giao diện: Bấm nút dấu kính lỏng để mở dải chọn: Tắt, Máy thật hoặc iPhone.
 ## 6.7 #32
 - ★ Ảnh: Dấu liquid glass ở đáy ảnh, đúng cả ảnh ngang lẫn dọc: nền là chính ảnh làm mờ rực màu, ánh sáng chéo, viền vát, bóng đổ mềm. Hiện tên máy, giờ chụp, ISO, tốc độ, khẩu độ, tiêu cự, camera, chế độ và độ phân giải.
 - Giao diện: Nút bật/tắt dấu kính lỏng ở thanh trên, có nhãn báo trạng thái.

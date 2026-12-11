@@ -23,13 +23,37 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Một ống kính của iPhone: nhãn, độ phân giải, tiêu cự quy đổi 35mm, khẩu độ, hệ số zoom so với camera chính. */
+class Lens(val label: String, val mp: Int, val eq: Int, val f: Double, val zoomX: Float)
+class Phone(val name: String, val chip: String, val lenses: List<Lens>)
+
+private fun uw(mp: Int, f: Double) = Lens("Ultra Wide", mp, 13, f, 0.5f)
+private fun mainLens(f: Double, eq: Int = 24) = Lens("Main", 48, eq, f, 1f)
+private fun tele(mp: Int, eq: Int, x: Float, f: Double = 2.8) = Lens("Telephoto ${x.toInt()}×", mp, eq, f, x)
+
+/** Thông số camera công bố của từng đời iPhone (theo hiểu biết của mình, có thể sai lệch nhỏ). Thêm máy mới: thêm một dòng. */
+val PHONES = listOf(
+    Phone("iPhone 17 Pro Max", "A19 Pro", listOf(uw(48, 2.2), mainLens(1.78), tele(48, 100, 4f))),
+    Phone("iPhone 17 Pro", "A19 Pro", listOf(uw(48, 2.2), mainLens(1.78), tele(48, 100, 4f))),
+    Phone("iPhone Air", "A19 Pro", listOf(mainLens(1.6, 26))),
+    Phone("iPhone 17", "A19", listOf(uw(48, 2.2), mainLens(1.6, 26))),
+    Phone("iPhone 16 Pro Max", "A18 Pro", listOf(uw(48, 2.2), mainLens(1.78), tele(12, 120, 5f))),
+    Phone("iPhone 16 Pro", "A18 Pro", listOf(uw(48, 2.2), mainLens(1.78), tele(12, 120, 5f))),
+    Phone("iPhone 16", "A18", listOf(uw(12, 2.2), mainLens(1.6, 26))),
+    Phone("iPhone 15 Pro Max", "A17 Pro", listOf(uw(12, 2.2), mainLens(1.78), tele(12, 120, 5f))),
+    Phone("iPhone 15 Pro", "A17 Pro", listOf(uw(12, 2.2), mainLens(1.78), tele(12, 77, 3f))),
+    Phone("iPhone 15", "A16 Bionic", listOf(uw(12, 2.4), mainLens(1.6, 26))),
+    Phone("iPhone 14 Pro Max", "A16 Bionic", listOf(uw(12, 2.2), mainLens(1.78), tele(12, 77, 3f))),
+    Phone("iPhone 13 Pro", "A15 Bionic", listOf(Lens("Ultra Wide", 12, 13, 1.8, 0.5f), Lens("Main", 12, 26, 1.5, 1f), tele(12, 77, 3f)))
+)
+
 /** Thông tin in lên thanh kính ở đáy ảnh. */
 class StampInfo(val device: String, val time: String, val params: String, val extra: String)
 
 /** Gom thông tin máy ảnh từ EXIF của ảnh gốc, tên máy, thời gian chụp, chế độ và bộ lọc. */
-fun stampInfo(f: File, stamp: Long, front: Boolean, mode: String, look: String): StampInfo {
+fun stampInfo(f: File, stamp: Long, front: Boolean, mode: String, look: String, phone: Phone? = null, zoom: Float = 1f): StampInfo {
     val mf = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
-    val device = if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) Build.MODEL else "$mf ${Build.MODEL}"
+    val device = if (phone != null) phone.name else if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) Build.MODEL else "$mf ${Build.MODEL}"
     val time = SimpleDateFormat("dd/MM/yyyy  HH:mm", Locale.getDefault()).format(Date(stamp))
     val parts = ArrayList<String>()
     var mp = ""
@@ -47,6 +71,16 @@ fun stampInfo(f: File, stamp: Long, front: Boolean, mode: String, look: String):
         val w = e.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0); val h = e.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
         if (w > 0 && h > 0) mp = "${(w.toLong() * h / 1_000_000L).coerceAtLeast(1)}MP"
     } catch (e: Exception) { }
+    if (phone != null) {
+        // Dữ liệu ống kính của iPhone đã chọn: chọn ống gần với mức zoom đang dùng nhất; ISO và tốc độ lấy từ ảnh thật
+        val l = phone.lenses.filter { zoom >= it.zoomX - 0.05f }.maxByOrNull { it.zoomX } ?: phone.lenses.first()
+        val eq = (l.eq * (zoom / l.zoomX)).roundToInt()
+        val real = parts.filter { it.startsWith("ISO") || it.endsWith("s") }
+        val p1 = (listOf("${eq}mm", "ƒ/${l.f}") + real.sortedBy { if (it.startsWith("ISO")) 1 else 0 }).joinToString("  ·  ")
+        val zx = (zoom * 10).roundToInt() / 10f
+        val p2 = listOf(if (front) "TrueDepth" else "${l.label} ${if (zx == zx.toInt().toFloat()) zx.toInt().toString() else zx.toString()}×", "${l.mp}MP", phone.chip).joinToString("  ·  ")
+        return StampInfo(device, time, p1, p2)
+    }
     val extra = listOf(if (front) "Camera trước" else "Camera sau", mode, if (look != "Tự nhiên" && look.isNotEmpty()) look else "", mp)
         .filter { it.isNotEmpty() }.joinToString("  ·  ")
     return StampInfo(device, time, parts.joinToString("  ·  "), extra)

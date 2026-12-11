@@ -168,7 +168,11 @@ fun CameraScreen() {
     var liquid by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", false)) }
-    var stampOn by remember { mutableStateOf(prefs.getBoolean("stamp", true)) }
+    var stampSel by remember { mutableStateOf(prefs.getInt("stampSel", 0).coerceIn(-1, PHONES.size)) }   // -1 tắt, 0 máy thật, k>0 iPhone thứ k
+    val stampOn = stampSel >= 0
+    var showStamp by remember { mutableStateOf(false) }
+    var wide by remember { mutableStateOf(false) }   // 0.5× ảo: ghép 3 ảnh khi máy không có camera góc rộng
+    var wideMsg by remember { mutableStateOf("") }
     var ev by remember { mutableStateOf(0f) }
     var focusAt by remember { mutableStateOf(0L) }
     var pinchAt by remember { mutableStateOf(0L) }
@@ -217,7 +221,7 @@ fun CameraScreen() {
     }
     val useExt = night && extOk
     LaunchedEffect(front, useExt) {
-        zoom = 1f
+        zoom = 1f; if (front) wide = false
         val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(ctx).get() }
         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
         val base = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -261,6 +265,7 @@ fun CameraScreen() {
     }
     val thumbImg = remember(thumb) { thumb?.asImageBitmap() }
     LaunchedEffect(flash) { capture.flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
+    LaunchedEffect(zoom) { if (zoom > 1.02f) wide = false }
     LaunchedEffect(zoom, cam) {
         val mx = cam?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 1f
         cam?.cameraControl?.setZoomRatio(zoom.coerceAtMost(mx))
@@ -285,8 +290,8 @@ fun CameraScreen() {
     var done by remember { mutableStateOf(0) }
     var timer by remember { mutableStateOf(prefs.getInt("timer", 0)) }
     var count by remember { mutableStateOf(0) }
-    LaunchedEffect(mode, look, grid, timer, stampOn) {
-        prefs.edit().putString("mode", mode).putInt("look", look).putBoolean("grid", grid).putInt("timer", timer).putBoolean("stamp", stampOn).apply()
+    LaunchedEffect(mode, look, grid, timer, stampSel) {
+        prefs.edit().putString("mode", mode).putInt("look", look).putBoolean("grid", grid).putInt("timer", timer).putInt("stampSel", stampSel).apply()
     }
     fun shoot() {
         if (busy) return
@@ -299,7 +304,7 @@ fun CameraScreen() {
         val nightSw = night && !nightExt
         val frames = when { flash || (night && nightExt) -> 1; night -> 4; mode == "AI-CRISP" -> 3; mode == "SHARP" -> 1; Backdrop.frame?.let { meanLuma(it.asAndroidBitmap()) < 100f } == true -> 3; else -> 1 }
         val lk = LOOKS[look]; val lkK = lookK
-        val stampNow = stampOn; val frontNow = front; val modeNow = mode
+        val stampNow = stampOn; val frontNow = front; val modeNow = mode; val phoneNow = PHONES.getOrNull(stampSel - 1); val zoomNow = zoom
         scope.launch {
             val stamp = System.currentTimeMillis()
             val files = mutableListOf<File>()
@@ -319,7 +324,7 @@ fun CameraScreen() {
             progress = 0; working++
             try {
                 val (b, a) = mutex.withLock { withContext(Dispatchers.Default) { processShot(files, level, ctx, nightSw, strength) { progress = it }.let { it.first to applyLook(if (level == 0) it.second else natural(it.second), lk, lkK) }
-                    .let { pr -> if (stampNow) pr.first to stampGlass(pr.second, stampInfo(files[0], stamp, frontNow, modeNow, lk.name)) else pr } } }
+                    .let { pr -> if (stampNow) pr.first to stampGlass(pr.second, stampInfo(files[0], stamp, frontNow, modeNow, lk.name, phoneNow, zoomNow)) else pr } } }
                 val pvJob = async(Dispatchers.Default) { b.fit() to a.fit() }
                 if (level != 0 || !lk.none) {
                     withContext(Dispatchers.IO) {
@@ -340,9 +345,72 @@ fun CameraScreen() {
         }
     }
 
+    fun shootWide() {
+        if (busy) return
+        busy = true
+        val pose = WidePose(ctx)
+        val stampNow = stampOn; val phoneNow = PHONES.getOrNull(stampSel - 1); val modeNow = mode
+        val lk = LOOKS[look]; val lkK = lookK
+        val strength = when (mode) { "SHARP" -> 1.7f; "AI-CRISP" -> 1.4f; else -> 1.1f }
+        scope.launch {
+            val stamp = System.currentTimeMillis()
+            val c = File(ctx.cacheDir, "w${stamp}_c.jpg"); val l = File(ctx.cacheDir, "w${stamp}_l.jpg"); val r = File(ctx.cacheDir, "w${stamp}_r.jpg")
+            var ok = false
+            try {
+                if (!pose.start()) { Toast.makeText(ctx, "Máy không có cảm biến xoay để chụp rộng", Toast.LENGTH_SHORT).show(); return@launch }
+                wideMsg = "Hướng máy vào giữa cảnh và giữ yên"
+                pose.waitSteady(3000)
+                if (!capture.shootTo(ctx, c)) return@launch
+                previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                val base = pose.heading
+                wideMsg = "Xoay chậm sang TRÁI rồi giữ yên"
+                if (!pose.waitTurn(base, -1, 24f, 25_000) { wideMsg = "Xoay sang TRÁI: $it°/24° (giữ yên khi đủ)" }) { Toast.makeText(ctx, "Hết giờ, đã huỷ chụp rộng", Toast.LENGTH_SHORT).show(); return@launch }
+                if (!capture.shootTo(ctx, l)) return@launch
+                previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                wideMsg = "Xoay chậm sang PHẢI rồi giữ yên"
+                if (!pose.waitTurn(base, 1, 24f, 30_000) { wideMsg = "Xoay sang PHẢI: $it°/24° (giữ yên khi đủ)" }) { Toast.makeText(ctx, "Hết giờ, đã huỷ chụp rộng", Toast.LENGTH_SHORT).show(); return@launch }
+                if (!capture.shootTo(ctx, r)) return@launch
+                previewView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                ok = true
+            } finally {
+                pose.stop(); wideMsg = ""; busy = false
+                if (!ok) { c.delete(); l.delete(); r.delete() }
+            }
+            val rawUri = withContext(Dispatchers.IO) { saveRaw(ctx, c, stamp) }
+            saved++
+            thumb = withContext(Dispatchers.Default) { decodeSmall(c, 8) }
+            fly = thumb
+            progress = 0; working++
+            try {
+                val st = withContext(Dispatchers.Default) { stitchWide(l, c, r) }
+                progress = 40
+                val fin = mutex.withLock { withContext(Dispatchers.Default) {
+                    val lit = enhance(denoise(st).also { st.recycle() }, strength)
+                    progress = 85
+                    val a = applyLook(natural(lit), lk, lkK)
+                    if (stampNow) stampGlass(a, stampInfo(c, stamp, false, modeNow, lk.name, phoneNow, 0.5f)) else a
+                } }
+                val pvJob = async(Dispatchers.Default) { withContext(Dispatchers.Default) { decodeSmall(c, 4).fit() } to fin.fit() }
+                withContext(Dispatchers.IO) {
+                    saveToGallery(ctx, fin, stamp, c)
+                    rawUri?.let { removeMedia(ctx, it) }
+                }
+                val pv = pvJob.await()
+                thumb = pv.second; compare = pv
+                done++
+                if (Build.VERSION.SDK_INT >= 30) previewView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            } catch (e: Throwable) {
+                Toast.makeText(ctx, "Không ghép được ảnh rộng, ảnh giữa đã được lưu", Toast.LENGTH_SHORT).show()
+            } finally {
+                working--
+                c.delete(); l.delete(); r.delete()
+            }
+        }
+    }
+
     fun startShot() {
         if (busy || count > 0) return
-        scope.launch { count = timer; while (count > 0) { delay(1000); count-- }; shoot() }
+        scope.launch { count = timer; while (count > 0) { delay(1000); count-- }; if (wide && !front) shootWide() else shoot() }
     }
     SideEffect { Keys.shutter = { if (!showGallery && !showSettings && !showCompare && !liquid) { startShot(); true } else false } }
     DisposableEffect(Unit) { onDispose { Keys.shutter = null } }
@@ -419,10 +487,10 @@ fun CameraScreen() {
                     IconBtn({ timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }, active = timer > 0) { drawTimer(if (timer == 0) Ice else Gold, timer > 0) }
                     if (timer > 0) Text("$timer", Modifier.graphicsLayer { rotationZ = UiRot.value }.padding(top = 2.dp), color = Gold, fontSize = 9.sp)
                 }
-                IconBtn({ stampOn = !stampOn }, active = stampOn) { drawStampIcon(if (stampOn) Gold else Ice) }
+                IconBtn({ showStamp = !showStamp; showLooks = false }, active = stampOn) { drawStampIcon(if (stampOn) Gold else Ice) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn({ showLooks = !showLooks }, active = look != 0 || showLooks) { drawLooks(if (look != 0 || showLooks) Gold else Ice) }
+                IconBtn({ showLooks = !showLooks; showStamp = false }, active = look != 0 || showLooks) { drawLooks(if (look != 0 || showLooks) Gold else Ice) }
                 IconBtn({ grid = !grid }, active = grid) { drawGridIcon(if (grid) Gold else Ice) }
                 Box {
                     IconBtn({ showSettings = true }) { drawGear(Ice) }
@@ -433,6 +501,22 @@ fun CameraScreen() {
 
         // Thanh dưới kiểu iPhone: zoom nổi trên khung ngắm, bảng đen chứa nút chụp và chế độ
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.animation.AnimatedVisibility(showStamp,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.7f, 380f)),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val names = listOf("Tắt", "Máy thật") + PHONES.map { it.name }
+                LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(names.size) { i ->
+                        val sel = i == stampSel + 1
+                        Text(names[i], color = if (sel) Gold else Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false,
+                            fontWeight = if (sel) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+                            modifier = Modifier.clip(CircleShape).background(if (sel) Color(0x40FFD60A) else Color(0x66000000))
+                                .border(1.dp, if (sel) Gold else Color(0x33FFFFFF), CircleShape)
+                                .clickable { stampSel = i - 1 }.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            } }
             androidx.compose.animation.AnimatedVisibility(showLooks,
                 enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(0.7f, 380f)),
                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -458,12 +542,15 @@ fun CameraScreen() {
             val zr = cam?.cameraInfo?.zoomState?.value
             val stops = buildList {
                 val mn = zr?.minZoomRatio ?: 1f
-                if (mn < 0.99f) add(maxOf(0.5f, mn))
+                if (mn < 0.99f) add(maxOf(0.5f, mn)) else if (!front) add(0.5f)   // máy không có camera góc rộng: 0.5× ảo (ghép 3 ảnh)
                 add(1f); add(2f)
                 if ((zr?.maxZoomRatio ?: 1f) >= 5f) add(5f)
             }
             GlassSegmented(stops.map { if (it < 1f) ".5" else "${it.toInt()}×" },
-                stops.indexOfFirst { kotlin.math.abs(zoom - it) < 0.05f }, 44.dp, bare = true) { zoom = stops[it] }
+                if (wide) 0 else stops.indexOfFirst { kotlin.math.abs(zoom - it) < 0.05f }, 44.dp, bare = true) {
+                val z = stops[it]
+                if (z < 1f && (zr?.minZoomRatio ?: 1f) >= 0.99f) { wide = true; zoom = 1f } else { wide = false; zoom = z }
+            }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF121214), Color.Black)))
                 .drawBehind { drawLine(Color(0x1FFFFFFF), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
@@ -488,6 +575,8 @@ fun CameraScreen() {
             }
         }
 
+        if (wideMsg.isNotEmpty()) Text(wideMsg, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)
+            .glass().padding(horizontal = 16.dp, vertical = 9.dp), color = Gold, fontSize = 14.sp)
         if (working > 0 && !liquid) {
             Text("✦ AI đang tinh chỉnh $progress%", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 160.dp)
                 .glass().padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, fontSize = 13.sp)
@@ -495,7 +584,7 @@ fun CameraScreen() {
 
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = blinkA)))
         fly?.let { FlyToThumb(it) { fly = null } }
-        Pill(if (stampOn) "Dấu kính lỏng: Bật" else "Dấu kính lỏng: Tắt", stampOn, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
+        Pill(when (stampSel) { -1 -> "Dấu kính lỏng: Tắt"; 0 -> "Dấu máy thật"; else -> PHONES[stampSel - 1].name }, stampSel, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         Pill("Đã lưu", saved, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         Pill("Đã hoàn thiện", done, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 112.dp))
         if (holdN > 0) Text("Giữ yên máy · $hold/$holdN", Modifier.align(Alignment.Center).graphicsLayer { rotationZ = UiRot.value }
